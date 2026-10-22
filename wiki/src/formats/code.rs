@@ -121,10 +121,11 @@ fn lang_for_ext(ext: &str) -> Option<LangSpec> {
     Some(match ext {
         "rs" => super::extract_rust::rust_spec(),
         "py" => super::extract_python::python_spec(),
-        // `vue` is never parsed under its own name — `embedded_script` hands
-        // a `.vue` file to "js" or "ts" — but `QUERIES` compiles one query per
-        // claimed extension, so the arm must exist. JS is the SFC default.
-        "js" | "vue" => super::extract_simple::js_spec(),
+        // `vue`/`svelte` are never parsed under their own name —
+        // `embedded_script` hands such a file to "js" or "ts" — but `QUERIES`
+        // compiles one query per claimed extension, so the arm must exist. JS
+        // is the component default.
+        "js" | "vue" | "svelte" => super::extract_simple::js_spec(),
         "ts" => super::extract_simple::ts_spec(),
         "go" => super::extract_simple::go_spec(),
         "tsx" => super::extract_jsx::tsx_spec(),
@@ -161,6 +162,7 @@ fn shape_for(ext: &str) -> fn(Node) -> Shape {
 fn embedded_script(ext: &str, text: &str) -> Option<(&'static str, String)> {
     match ext {
         "vue" => Some(super::extract_vue::script_view(text)),
+        "svelte" => Some(super::extract_svelte::script_view(text)),
         _ => None,
     }
 }
@@ -199,7 +201,8 @@ pub(crate) fn source_rank(source_path: &str) -> u8 {
 /// `QUERIES` so the registry can never miss a language the extractor accepts —
 /// a missing entry would strip that language of all symbols and imports.
 const CODE_EXTENSIONS: &[&str] = &[
-    "rs", "py", "js", "ts", "go", "cpp", "cc", "cxx", "hpp", "hh", "hxx", "h", "vue", "tsx", "jsx",
+    "rs", "py", "js", "ts", "go", "cpp", "cc", "cxx", "hpp", "hh", "hxx", "h", "vue", "svelte",
+    "tsx", "jsx",
 ];
 
 /// Each language's query, compiled once per process instead of once per file.
@@ -247,7 +250,7 @@ impl Extractor for CodeExtractor {
 
     fn extract(&self, rel_path: &str, text: &str) -> Entity {
         let file_ext = ext_of(rel_path);
-        // A container format (`.vue`) is extracted as the script it embeds:
+        // A container format (`.vue`, `.svelte`) is extracted as the script it embeds:
         // from here on `ext` is the language actually parsed, and `text` the
         // blanked script view. `original` is what the page body shows.
         let original = text;
