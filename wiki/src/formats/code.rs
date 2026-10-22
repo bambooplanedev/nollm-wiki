@@ -121,7 +121,10 @@ fn lang_for_ext(ext: &str) -> Option<LangSpec> {
     Some(match ext {
         "rs" => super::extract_rust::rust_spec(),
         "py" => super::extract_python::python_spec(),
-        "js" => super::extract_simple::js_spec(),
+        // `vue` is never parsed under its own name — `embedded_script` hands
+        // a `.vue` file to "js" or "ts" — but `QUERIES` compiles one query per
+        // claimed extension, so the arm must exist. JS is the SFC default.
+        "js" | "vue" => super::extract_simple::js_spec(),
         "ts" => super::extract_simple::ts_spec(),
         "go" => super::extract_simple::go_spec(),
         "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" | "h" => super::extract_cpp::cpp_spec(),
@@ -142,6 +145,21 @@ fn shape_for(ext: &str) -> fn(Node) -> Shape {
         "py" => super::extract_python::python_shape,
         "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" | "h" => super::extract_cpp::cpp_shape,
         _ => default_shape,
+    }
+}
+
+/// The seam for container formats that embed a script in non-code markup:
+/// returns the extension whose `LangSpec` should parse the file and the text
+/// it should parse, or `None` for a file that is already plain code.
+///
+/// The returned text is the embedded script with everything else blanked to
+/// spaces (newlines kept), so it is byte-for-byte the length of the original
+/// and every offset and line number still points into the real file. The
+/// entity's `body` stays the original text; only extraction sees this view.
+fn embedded_script(ext: &str, text: &str) -> Option<(&'static str, String)> {
+    match ext {
+        "vue" => Some(super::extract_vue::script_view(text)),
+        _ => None,
     }
 }
 
@@ -179,7 +197,7 @@ pub(crate) fn source_rank(source_path: &str) -> u8 {
 /// `QUERIES` so the registry can never miss a language the extractor accepts —
 /// a missing entry would strip that language of all symbols and imports.
 const CODE_EXTENSIONS: &[&str] = &[
-    "rs", "py", "js", "ts", "go", "cpp", "cc", "cxx", "hpp", "hh", "hxx", "h",
+    "rs", "py", "js", "ts", "go", "cpp", "cc", "cxx", "hpp", "hh", "hxx", "h", "vue",
 ];
 
 /// Each language's query, compiled once per process instead of once per file.
@@ -226,8 +244,16 @@ impl Extractor for CodeExtractor {
     }
 
     fn extract(&self, rel_path: &str, text: &str) -> Entity {
-        let ext = ext_of(rel_path);
-        let ext = ext.as_str();
+        let file_ext = ext_of(rel_path);
+        // A container format (`.vue`) is extracted as the script it embeds:
+        // from here on `ext` is the language actually parsed, and `text` the
+        // blanked script view. `original` is what the page body shows.
+        let original = text;
+        let embedded = embedded_script(&file_ext, text);
+        let (ext, text) = match &embedded {
+            Some((ext, view)) => (*ext, view.as_str()),
+            None => (file_ext.as_str(), text),
+        };
 
         // Test modules are orientation noise that inflate the page body, its
         // token_estimate, and the neighbors budget (dogfood finding #12) —
@@ -246,7 +272,7 @@ impl Extractor for CodeExtractor {
             None => (text.to_string(), None),
         };
 
-        let (lang_name, symbols, imports, defined, methods, docstring, summary_fallback) =
+        let (mut lang_name, symbols, imports, defined, methods, docstring, summary_fallback) =
             match extract_code(ext, &source, pre_parsed) {
                 Some(v) => v,
                 None => (
@@ -261,6 +287,15 @@ impl Extractor for CodeExtractor {
             };
 
         let docstring = docstring.or_else(|| leading_doc(&source, ext));
+        // The kind names the file's own format (`code:vue`), not the
+        // language of the script inside it, and the body is the file as
+        // written rather than the blanked view.
+        let source = if embedded.is_some() {
+            lang_name.clone_from(&file_ext);
+            original.to_string()
+        } else {
+            source
+        };
         // `body` is deliberately NOT scanned for a summary: source code is not
         // prose, so letting summarize() hunt line-by-line for a "real
         // sentence" produces garbage. Only a real docstring, or (failing

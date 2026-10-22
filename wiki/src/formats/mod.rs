@@ -5,6 +5,7 @@ pub mod extract_cpp;
 pub mod extract_python;
 pub mod extract_rust;
 pub mod extract_simple;
+pub mod extract_vue;
 pub mod markdown;
 pub mod summary;
 pub mod text;
