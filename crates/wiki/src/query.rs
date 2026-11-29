@@ -483,6 +483,21 @@ impl Wiki {
         })
     }
 
+    /// `KindFilter::parse_arg`; an exact kind no page has is an error naming
+    /// the kinds this index holds, not a filter that matches nothing.
+    pub fn kind_arg(&self, s: &str) -> Result<KindFilter, String> {
+        let f = KindFilter::parse_arg(s)?;
+        if let KindFilter::Exact(k) = &f {
+            let kinds: BTreeSet<&str> = self.entries.values().map(|e| e.kind.as_str()).collect();
+            let label = k.label();
+            if !kinds.contains(label.as_str()) {
+                let has = kinds.into_iter().collect::<Vec<_>>().join(", ");
+                return Err(format!("no pages of kind {label}; this index has {has}"));
+            }
+        }
+        Ok(f)
+    }
+
     /// A page's code items, as compiled; empty when it has none.
     pub fn items(&self, id: &str) -> &[CodeItem] {
         self.items.get(id).map_or(&[], Vec::as_slice)

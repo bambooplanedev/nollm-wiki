@@ -64,7 +64,13 @@ impl KindFilter {
             "code" => Some(KindFilter::Code),
             "docs" => Some(KindFilter::Docs),
             "tests" => Some(KindFilter::Tests),
-            other => SourceKind::parse(other).map(KindFilter::Exact),
+            // C files are `code:cpp` pages: `code:c`, `code:h` name that kind.
+            other => match other.strip_prefix("code:") {
+                Some(ext) if wiki_code::is_cpp(ext) => {
+                    Some(KindFilter::Exact(SourceKind::Code { lang: "cpp".into() }))
+                }
+                _ => SourceKind::parse(other).map(KindFilter::Exact),
+            },
         }
     }
 

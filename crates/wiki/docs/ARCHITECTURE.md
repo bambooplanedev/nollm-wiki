@@ -744,8 +744,10 @@ matching:
   (code pages on an `is_test_path` path, in every language: there is no
   `tests:<lang>`, so the `use kind "tests"` lines of a `code:<lang>` search
   widen it to all languages), `docs` (`markdown` and `text`) or
-  an exact kind; the MCP `kind` and CLI `--kind` share it and its error
-  text. In `search`, `code` and `code:<lang>` also leave out test pages
+  an exact kind (`code:c`, `code:h` and every other C++-spec extension
+  mean `code:cpp`); the MCP `kind` and CLI `--kind` share it and its error
+  text, and `Wiki::kind_arg` rejects an exact kind no page has, naming the
+  kinds the index holds. In `search`, `code` and `code:<lang>` also leave out test pages
   (`KindFilter::drops_tests`, `Entry::shown`), and only there: `neighbors`
   with `code` and the prompt hint's internal `Code` filter keep them.
   `search_terms` counts `N`, `df` and `avglen` over every code page for both

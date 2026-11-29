@@ -4,7 +4,6 @@
 
 use crate::lint::{lint, load_compiled_pages};
 use crate::live::{Live, EXE, OUTDATED, RUNNING, WAIT};
-use crate::model::KindFilter;
 use crate::query::PackBudget;
 use crate::query::Wiki;
 use crate::{CompileOptions, WikiError};
@@ -345,12 +344,6 @@ impl WikiServer {
     }
 
     fn search(&self, p: &SearchParams) -> Result<Value, RpcError> {
-        let kind = p
-            .kind
-            .as_deref()
-            .map(KindFilter::parse_arg)
-            .transpose()
-            .map_err(invalid_params)?;
         let tag = p
             .tag
             .as_deref()
@@ -367,7 +360,7 @@ impl WikiServer {
             }
         };
         if let Some(docs) = p.docs.as_ref().filter(|d| !d.is_empty()) {
-            if kind.is_some() || tag.is_some() {
+            if p.kind.is_some() || tag.is_some() {
                 return Err(invalid_params("`docs` cannot be combined with kind or tag"));
             }
             let (hits, errors, more, fallback) =
@@ -379,7 +372,14 @@ impl WikiServer {
             };
             return Ok(tool_result(Ok(text), None));
         }
+        // After `docs`, which never waits on a compile.
         let (wiki, stale) = self.state.snapshot();
+        let kind = p
+            .kind
+            .as_deref()
+            .map(|k| wiki.kind_arg(k))
+            .transpose()
+            .map_err(invalid_params)?;
         // A tag-only listing (no query words) stays unbounded by default.
         let has_words = p.query.chars().any(char::is_alphanumeric);
         let limit = p.limit.or(has_words.then_some(DEFAULT_SEARCH_LIMIT));
@@ -392,10 +392,11 @@ impl WikiServer {
     }
 
     fn neighbors(&self, p: &NeighborsParams) -> Result<Value, RpcError> {
+        let (wiki, stale) = self.state.snapshot();
         let kind = p
             .kind
             .as_deref()
-            .map(KindFilter::parse_arg)
+            .map(|k| wiki.kind_arg(k))
             .transpose()
             .map_err(invalid_params)?;
         let budget = PackBudget {
@@ -404,7 +405,6 @@ impl WikiServer {
             full_neighbors: p.full.unwrap_or(false),
             kind,
         };
-        let (wiki, stale) = self.state.snapshot();
         let r = wiki.resolve(&p.id).and_then(|id| match &p.symbol {
             Some(symbol) => wiki.calls(&id, symbol, p.depth, budget.max_tokens),
             None => wiki
