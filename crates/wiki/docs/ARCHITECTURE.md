@@ -723,7 +723,7 @@ matching:
   gets just those lines, page by page in the order names first land, with no
   per-page cap; `not_found` lists the names with neither and
   `serve::search_text` prints `no indexed definition of <name>` before the hits
-  (`<name> (occurs in <path>)` when a shown hit's body holds it as a word,
+  (`<name> (occurs in <path>)` when a shown code hit's body holds it as a word,
   `Wiki::occurs_in`; no other body is read),
   ending `; the pages below match its words` (`their` for several) only
   when no name is defined, so the hits are the ranked pages. There each

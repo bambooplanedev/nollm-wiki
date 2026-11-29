@@ -169,7 +169,7 @@ per question is noise-level: treat single results as anecdotes.
   as a lambda, a local variable, a field outside C/C++, a function nested in
   another outside Python, or a
   Python function in a shell heredoc (`python3 - <<'PY'`), gets `no indexed definition of`.
-  The line adds `(occurs in <path>)` only when a page the answer shows holds
+  The line adds `(occurs in <path>)` only when a code page the answer shows holds
   the name as a word; a page outside the answer that holds it is not named
   (no body beyond the shown pages is read).
   A C/C++ file with more than 2,000 data members indexes none of them

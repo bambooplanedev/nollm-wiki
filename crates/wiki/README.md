@@ -661,7 +661,7 @@ however many sit in one file; a name that is a file's module name in any case (`
 `auto_refill.rs`, a folder for `mod.rs`) first lists that file as a page line. A first line
 `no indexed definition of <name>` lists each name that no indexed item defines and no file is named
 after (a macro, a local, a property-assigned JS function can still exist in the source); a name that
-a page shown below holds as a whole word reads `<name> (occurs in <path>)`, and no other page is read
+a code page shown below holds as a whole word reads `<name> (occurs in <path>)`, and no other page is read
 for it. When no
 name of the query is defined, the ranked pages follow and the line ends
 `; the pages below match its words` (`their words` for several names): they match the name's words,

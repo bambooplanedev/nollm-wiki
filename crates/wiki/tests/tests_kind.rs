@@ -402,6 +402,10 @@ fn the_missing_line_says_where_a_shown_page_holds_the_name() {
             "// paint mix helpers\nconst Store = {};\nStore.paint_mix = function () {};\n",
         ),
         ("src/other.rs", "pub fn paint_mixer() {}\n"),
+        (
+            "docs/guide.md",
+            "# Guide\n\nCall zqOnlyDoc from the paint shop.\n",
+        ),
     ]);
     let t = text(&w, "paint_mix", None);
     assert!(
@@ -411,6 +415,14 @@ fn the_missing_line_says_where_a_shown_page_holds_the_name() {
         "{t}"
     );
     assert_eq!(text(&w, "zq_xv", None), "no indexed definition of zq_xv\n");
+    // Part of a longer word (`paint_mixer`) is no occurrence.
+    let t = text(&w, "paint_mixe", None);
+    assert!(t.contains("src/other.rs"), "{t}");
+    assert!(!t.contains("occurs in"), "{t}");
+    // A docs page holding the name is not pointed at: the line is about code.
+    let t = text(&w, "zqOnlyDoc", None);
+    assert!(t.contains("docs/guide.md"), "{t}");
+    assert!(!t.contains("occurs in"), "{t}");
     let v = json(&w, "paint_mix", None);
     assert_eq!(
         v[0]["occurs_in"],

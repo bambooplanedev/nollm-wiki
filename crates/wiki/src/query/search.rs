@@ -317,14 +317,17 @@ impl Wiki {
             .collect()
     }
 
-    /// Of `names` (`not_found`), each one the first of `hits` holds as a
-    /// whole word: `(name, path)`. Only the pages an answer already shows
-    /// are read, never every body.
+    /// Of `names` (`not_found`), each one the first code page of `hits`
+    /// holds as a whole word: `(name, path)`. Only the pages an answer
+    /// already shows are read, never every body; a docs page or memory note
+    /// holding the name is no place of code.
     pub fn occurs_in(&self, names: &[String], hits: &[&Hit]) -> Vec<(String, String)> {
         names
             .iter()
             .filter_map(|n| {
-                let h = hits.iter().find(|h| holds(self.body(&h.id), n))?;
+                let h = hits
+                    .iter()
+                    .find(|h| self.is_code(&h.id) && holds(self.body(&h.id), n))?;
                 Some((n.clone(), h.path.clone()))
             })
             .collect()
