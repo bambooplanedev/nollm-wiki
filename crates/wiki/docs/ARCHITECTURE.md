@@ -811,7 +811,8 @@ values, nested values only when nothing else has the name, each as
 above the compile input's name (`root`), and under which no indexed page
 lives, gets a note that the folder is not compiled; then a path whose
 extension no extractor claims (`Registry::handles`), when the candidates came from the shared
-word, gets a note that such files are not compiled instead of them. `neighbors` then BFS-collects ids to
+word, gets a note that such files are not compiled instead of them, when it
+has a `/` or there are no candidates (`Store.render` keeps them). `neighbors` then BFS-collects ids to
 `depth` hops over both edge directions, then builds a budgeted context pack:
 
 - `--max-tokens` is a hard ceiling on the pack's estimated size, using

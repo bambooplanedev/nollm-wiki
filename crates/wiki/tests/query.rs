@@ -3408,6 +3408,9 @@ fn page_on_an_extension_no_page_has_says_it_is_not_compiled() {
         e,
         "\"app/Store.java\": `.java` files are not compiled; read it with your file tool"
     );
+    // No path and nothing near: the note still beats an empty answer.
+    let e = w.resolve("Quux.java").unwrap_err();
+    assert!(e.contains("`.java` files are not compiled"), "{e}");
     let e = w.resolve("src/missing/paint.rs").unwrap_err();
     assert!(e.contains("closest: paint_mix"), "{e}");
     let e = w.resolve("other/store.rs").unwrap_err();
@@ -3415,7 +3418,13 @@ fn page_on_an_extension_no_page_has_says_it_is_not_compiled() {
     let e = w.resolve("vendor/Store.java").unwrap_err();
     assert!(e.contains("skipped `vendor` folder"), "{e}");
     // A compiled extension no page has, or a dotted name, keeps the ids.
-    for a in ["docs/store.md", "Store.paint_mix"] {
+    for a in [
+        "docs/store.md",
+        "Store.paint_mix",
+        "Store.render",
+        "paint.models",
+        "store.v2",
+    ] {
         let e = w.resolve(a).unwrap_err();
         assert!(e.contains("closest: "), "{a}: {e}");
     }

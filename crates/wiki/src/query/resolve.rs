@@ -101,12 +101,18 @@ impl Wiki {
                 // No page shares the file name: a file of an extension the
                 // compile has no extractor for was never compiled; its words
                 // name nothing. An extension is letters and digits (`1.2` or
-                // `Store.paint_mix` is no file name).
+                // `Store.paint_mix` is no file name), and a dotted name with
+                // no `/` (`Store.render`) keeps its candidates.
                 let norm = norm_path(arg);
                 let ext = wiki_code::support::ext_of(&norm);
                 let file_ext = ext.starts_with(|c: char| c.is_ascii_alphabetic())
                     && ext.chars().all(|c| c.is_ascii_alphanumeric());
-                if by_word && file_ext && !crate::formats::Registry::default().handles(&norm) {
+                let path_like = norm.contains('/') || near.is_empty();
+                if by_word
+                    && file_ext
+                    && path_like
+                    && !crate::formats::Registry::default().handles(&norm)
+                {
                     return format!(
                         "{arg:?}: `.{ext}` files are not compiled; read it with your file tool"
                     );
