@@ -4,6 +4,7 @@
 
 use crate::lint::{lint, load_compiled_pages};
 use crate::live::{Live, EXE, OUTDATED, RUNNING, WAIT};
+use crate::model::KindFilter;
 use crate::query::PackBudget;
 use crate::query::Wiki;
 use crate::{CompileOptions, WikiError};
@@ -212,6 +213,15 @@ fn invalid_params(message: impl Into<String>) -> RpcError {
     (INVALID_PARAMS, message.into())
 }
 
+/// `Wiki::check_kind` on a current snapshot; a stale one (a recompile may
+/// be adding the first page of that kind) rejects nothing.
+fn check_kind(wiki: &Wiki, kind: Option<&KindFilter>, stale: Option<&str>) -> Result<(), RpcError> {
+    match kind {
+        Some(k) if stale.is_none() => wiki.check_kind(k).map_err(invalid_params),
+        _ => Ok(()),
+    }
+}
+
 /// A `tools/call` result: the text (an error result for `Err`), then the
 /// stale line, if any, as a second text block.
 fn tool_result(r: Result<String, String>, stale: Option<&str>) -> Value {
@@ -344,6 +354,12 @@ impl WikiServer {
     }
 
     fn search(&self, p: &SearchParams) -> Result<Value, RpcError> {
+        let kind = p
+            .kind
+            .as_deref()
+            .map(KindFilter::parse_arg)
+            .transpose()
+            .map_err(invalid_params)?;
         let tag = p
             .tag
             .as_deref()
@@ -360,7 +376,7 @@ impl WikiServer {
             }
         };
         if let Some(docs) = p.docs.as_ref().filter(|d| !d.is_empty()) {
-            if p.kind.is_some() || tag.is_some() {
+            if kind.is_some() || tag.is_some() {
                 return Err(invalid_params("`docs` cannot be combined with kind or tag"));
             }
             let (hits, errors, more, fallback) =
@@ -374,12 +390,7 @@ impl WikiServer {
         }
         // After `docs`, which never waits on a compile.
         let (wiki, stale) = self.state.snapshot();
-        let kind = p
-            .kind
-            .as_deref()
-            .map(|k| wiki.kind_arg(k))
-            .transpose()
-            .map_err(invalid_params)?;
+        check_kind(&wiki, kind.as_ref(), stale.as_deref())?;
         // A tag-only listing (no query words) stays unbounded by default.
         let has_words = p.query.chars().any(char::is_alphanumeric);
         let limit = p.limit.or(has_words.then_some(DEFAULT_SEARCH_LIMIT));
@@ -392,13 +403,14 @@ impl WikiServer {
     }
 
     fn neighbors(&self, p: &NeighborsParams) -> Result<Value, RpcError> {
-        let (wiki, stale) = self.state.snapshot();
         let kind = p
             .kind
             .as_deref()
-            .map(|k| wiki.kind_arg(k))
+            .map(KindFilter::parse_arg)
             .transpose()
             .map_err(invalid_params)?;
+        let (wiki, stale) = self.state.snapshot();
+        check_kind(&wiki, kind.as_ref(), stale.as_deref())?;
         let budget = PackBudget {
             max_tokens: Some(p.max_tokens.unwrap_or(DEFAULT_NEIGHBORS_MAX_TOKENS)),
             max_nodes: p.max_nodes,

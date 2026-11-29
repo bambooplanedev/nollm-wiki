@@ -154,6 +154,28 @@ fn a_timed_out_snapshot_says_recompile_still_running() {
     assert_eq!(reason, None);
 }
 
+/// A stale snapshot (a recompile running, maybe adding the first page of a
+/// kind) rejects no exact kind: it answers from the old snapshot with the
+/// stale line, as before the presence check.
+#[test]
+fn an_exact_kind_on_a_stale_snapshot_is_no_error() {
+    let (tmp, out) = fixture(3);
+    let server = WikiServer::new(WikiState::load(&out).unwrap(), out.clone(), &["search"]);
+    let (release, cli) = hold(&tmp, &out);
+    let msg = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "search", "arguments": {"query": "x", "kind": "code:rust"}}});
+    let r = server.handle(&msg).unwrap();
+    release.send(()).unwrap();
+    cli.join().unwrap();
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let content = r["result"]["content"].as_array().unwrap();
+    assert_eq!(
+        content.last().unwrap()["text"],
+        stale_line(crate::live::RUNNING),
+        "{r}"
+    );
+}
+
 #[test]
 fn concurrent_snapshots_share_one_wait() {
     let (tmp, out) = fixture(3);

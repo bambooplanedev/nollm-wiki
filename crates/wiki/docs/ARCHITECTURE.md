@@ -748,8 +748,9 @@ matching:
   widen it to all languages), `docs` (`markdown` and `text`) or
   an exact kind (`code:c`, `code:h` and every other C++-spec extension
   mean `code:cpp`); the MCP `kind` and CLI `--kind` share it and its error
-  text, and `Wiki::kind_arg` rejects an exact kind no page has, naming the
-  kinds the index holds. In `search`, `code` and `code:<lang>` also leave out test pages
+  text, and `Wiki::check_kind` rejects an exact kind no page has, naming the
+  kinds the index holds (not on an index with no pages; `serve` checks only
+  a current snapshot, so a stale one answers with its stale line). In `search`, `code` and `code:<lang>` also leave out test pages
   (`KindFilter::drops_tests`, `Entry::shown`), and only there: `neighbors`
   with `code` and the prompt hint's internal `Code` filter keep them.
   `search_terms` counts `N`, `df` and `avglen` over every code page for both

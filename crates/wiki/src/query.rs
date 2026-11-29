@@ -487,19 +487,27 @@ impl Wiki {
         })
     }
 
-    /// `KindFilter::parse_arg`; an exact kind no page has is an error naming
-    /// the kinds this index holds, not a filter that matches nothing.
+    /// `KindFilter::parse_arg`, then `check_kind`.
     pub fn kind_arg(&self, s: &str) -> Result<KindFilter, String> {
         let f = KindFilter::parse_arg(s)?;
-        if let KindFilter::Exact(k) = &f {
-            let kinds: BTreeSet<&str> = self.entries.values().map(|e| e.kind.as_str()).collect();
-            let label = k.label();
-            if !kinds.contains(label.as_str()) {
-                let has = kinds.into_iter().collect::<Vec<_>>().join(", ");
-                return Err(format!("no pages of kind {label}; this index has {has}"));
-            }
-        }
+        self.check_kind(&f)?;
         Ok(f)
+    }
+
+    /// An exact kind no page has is an error naming the kinds this index
+    /// holds, not a filter that matches nothing. An index with no pages (no
+    /// compile yet) rejects nothing.
+    pub fn check_kind(&self, f: &KindFilter) -> Result<(), String> {
+        let KindFilter::Exact(k) = f else {
+            return Ok(());
+        };
+        let label = k.label();
+        if self.entries.is_empty() || self.entries.values().any(|e| e.kind == label) {
+            return Ok(());
+        }
+        let kinds: BTreeSet<&str> = self.entries.values().map(|e| e.kind.as_str()).collect();
+        let has = kinds.into_iter().collect::<Vec<_>>().join(", ");
+        Err(format!("no pages of kind {label}; this index has {has}"))
     }
 
     /// Whether `items.json` was read (`load`); an older wiki has none.

@@ -627,7 +627,8 @@ clean directory.
 - `--kind <k>` — `code` (every `code:<lang>` except test pages), `tests` (test pages only, of every
   language: there is no `tests:<lang>`), `docs` (`markdown` and `text`), or one exact kind: `text`, `markdown`, `code:<lang>` (e.g. `code:rust`;
   test pages left out as with `code`; C files are `code:cpp`, which `code:c` and `code:h` also name;
-  an exact kind no page has is an error naming the kinds the index holds). Memory notes pass both `code` and `docs`, never `tests`; up to two that pass the gate follow the hits as
+  an exact kind no page has is an error naming the kinds the index holds, except on an index with no
+  pages or while a recompile runs). Memory notes pass both `code` and `docs`, never `tests`; up to two that pass the gate follow the hits as
   `memory (<origin>):` lines, each with its snippet line (see [Agent memory](#agent-memory)).
   A test page is a code file under a `tests` folder or named `test_*`, `*_test.*` or `*_tests.*`;
   other layouts (a `test` folder, `*.test.*` and `*.spec.*` files, a Rust `tests.rs` module, inline
