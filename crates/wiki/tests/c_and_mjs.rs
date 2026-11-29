@@ -125,7 +125,7 @@ fn a_c_function_returning_a_deep_or_function_pointer_is_a_symbol_with_callers() 
 
 /// C files are `code:cpp` pages, so `code:c` (or `code:h`) means that kind;
 /// a language no page has is an error naming the kinds the index holds,
-/// never a `no symbol named` line for every name.
+/// never a `no indexed definition of` line for every name.
 #[test]
 fn code_c_is_the_cpp_kind_and_an_absent_language_names_the_kinds() {
     let (_d, w) = common::compiled_wiki(&[

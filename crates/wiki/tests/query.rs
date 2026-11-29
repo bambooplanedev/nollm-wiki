@@ -3118,7 +3118,7 @@ fn an_enum_value_is_found_by_its_exact_name_only() {
         t.contains("  src/shade.h:2-2  Shade::kDark  kDark = 3\n"),
         "{t}"
     );
-    assert!(!t.contains("no symbol named"), "{t}");
+    assert!(!t.contains("no indexed definition of"), "{t}");
     let t = text("TONE_LOW");
     assert!(
         t.contains("  src/shade.h:3-3  Tone::TONE_LOW  TONE_LOW\n"),
@@ -3176,7 +3176,7 @@ fn a_gtest_test_is_found_by_name_suite_and_both() {
         ] {
             let t = wiki::serve::search_text(&w, q, kind.as_ref(), None, Some(10));
             assert!(t.contains(line), "{q} {kind:?}: {t}");
-            assert!(!t.contains("no symbol named"), "{q}: {t}");
+            assert!(!t.contains("no indexed definition of"), "{q}: {t}");
             assert!(!t.contains("KeepsOrder"), "{q}: {t}");
         }
         // A suite that is no item names its tests, three and a count.
@@ -3189,7 +3189,7 @@ fn a_gtest_test_is_found_by_name_suite_and_both() {
             ),
             "{t}"
         );
-        assert!(!t.contains("no symbol named"), "{t}");
+        assert!(!t.contains("no indexed definition of"), "{t}");
     }
     let v: serde_json::Value = serde_json::from_str(&wiki::serve::search_json_text(
         &w,
@@ -3225,7 +3225,7 @@ fn a_gtest_test_is_found_by_name_suite_and_both() {
     }
     // A dotted word that names nothing stays a plain query.
     let t = wiki::serve::search_text(&w, "LedgerSuite.Nowhere", None, None, Some(10));
-    assert!(!t.contains("no symbol named"), "{t}");
+    assert!(!t.contains("no indexed definition of"), "{t}");
 }
 
 const TRIM_FILES: [(&str, &str); 3] = [
@@ -3279,7 +3279,7 @@ fn a_dotted_name_is_qualified_for_code_only_and_echoed_as_typed() {
         Some(10),
     );
     assert!(t.contains("  docs/notes.md  "), "{t}");
-    assert!(!t.contains("no symbol named"), "{t}");
+    assert!(!t.contains("no indexed definition of"), "{t}");
     let t = wiki::serve::search_text(
         &w,
         "LedgerSuite.PostsTwice",

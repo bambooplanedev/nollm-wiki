@@ -658,7 +658,10 @@ counts and its definitions are items named exactly so, in the same case (`max_we
 A query of identifiers alone lists each one's definitions (up to 3 and `--limit`) and nothing else,
 however many sit in one file; a name that is a file's module name in any case (`auto_refill` for
 `auto_refill.rs`, a folder for `mod.rs`) first lists that file as a page line. A first line
-`no symbol named <name>` lists each name that nothing defines and no file is named after. When no
+`no indexed definition of <name>` lists each name that no indexed item defines and no file is named
+after (a macro, a local, a property-assigned JS function can still exist in the source); a name that
+a page shown below holds as a whole word reads `<name> (occurs in <path>)`, and no other page is read
+for it. When no
 name of the query is defined, the ranked pages follow and the line ends
 `; the pages below match its words` (`their words` for several names): they match the name's words,
 not the name. With `code`, a name
@@ -678,7 +681,7 @@ impls own) lists those, with `+N more owned by <name>` past 3, then the pages th
 name or `Enum::name`, at its own line, as a data member is. A C/C++ file with more than 2,000 data members (a
 generated register header) indexes none of them, nor a file with more than 2,000 enum values those, and a name such a file holds gets
 `<name>: members of <path> are not indexed (<N> there, more than 2000)` instead of
-`no symbol named`. In such a query a function or method line ends its signature with
+`no indexed definition of`. In such a query a function or method line ends its signature with
 `` [called by N: `callers`] ``, N being how many functions `callers` lists for it (a C++ declaration's
 definition included), and has no note when N is 0. In any other query a definition the ranking missed
 is added after its page's lines, or as a page after the hits; the order does not change. A Python
@@ -690,7 +693,7 @@ symbol `{path, start_line, end_line, name, signature, doc}`; a memory note adds 
 and, when they apply, `author`, `mine`, `edited` and `superseded_by`. The JSON answer is the line
 answer's: the other kind's definitions of a name only that kind defines come first, a symbol past the per-name cap
 adds `more: {count, pages, owned}` (the `+N more` line), and the first hit adds `no_symbol` and
-`tests_only` or `code_only` (lists of names), `unindexed` (`[{name, path}]`) and `tests_also_match: true` when
+`tests_only` or `code_only` (lists of names), `unindexed` and `occurs_in` (`[{name, path}]`) and `tests_also_match: true` when
 the line answer has those lines; the first test page after a `tests` pointer's code definitions adds
 `pages_match_words: true` (the `the test pages below match its words` line).
 An answer with no hit is `[]` and carries none of them.

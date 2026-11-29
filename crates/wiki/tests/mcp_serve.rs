@@ -443,7 +443,10 @@ fn mcp_search_defaults_to_lines() {
 #[test]
 fn mcp_search_says_which_names_it_did_not_find() {
     let text = search_text(&json!({"query": "add_nope"}));
-    assert!(text.starts_with("no symbol named add_nope"), "text: {text}");
+    assert!(
+        text.starts_with("no indexed definition of add_nope"),
+        "text: {text}"
+    );
 }
 
 #[test]

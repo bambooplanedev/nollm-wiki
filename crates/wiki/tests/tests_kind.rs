@@ -148,22 +148,25 @@ fn the_missing_line_says_what_the_pages_below_are() {
     // Ranked pages follow: they match the name's words, not the name.
     let t = text(&w, "ledger_balance", None);
     assert!(
-        t.starts_with("no symbol named ledger_balance; the pages below match its words\n"),
+        t.starts_with("no indexed definition of ledger_balance; the pages below match its words\n"),
         "{t}"
     );
     let t = text(&w, "ledger_balance balance_ledger", None);
     assert!(
         t.starts_with(
-            "no symbol named ledger_balance, balance_ledger; the pages below match their words\n"
+            "no indexed definition of ledger_balance, balance_ledger; the pages below match their words\n"
         ),
         "{t}"
     );
     // Only another name's definition follows: no claim about it.
     let t = text(&w, "ledger_nowhere post_balance", None);
-    assert!(t.starts_with("no symbol named ledger_nowhere\n"), "{t}");
+    assert!(
+        t.starts_with("no indexed definition of ledger_nowhere\n"),
+        "{t}"
+    );
     assert!(t.contains("src/ledger.rs:1-2  post_balance"), "{t}");
     // Nothing follows.
-    assert_eq!(text(&w, "zq_xv", None), "no symbol named zq_xv\n");
+    assert_eq!(text(&w, "zq_xv", None), "no indexed definition of zq_xv\n");
 }
 
 #[test]
@@ -189,14 +192,14 @@ fn the_answer_lines_name_the_tests_kind() {
     let t = text(&w, "ledger_balance only_in_tests", code);
     assert!(t.starts_with(head), "{t}");
     assert!(
-        t.contains("no symbol named ledger_balance; the pages below match its words\n"),
+        t.contains("no indexed definition of ledger_balance; the pages below match its words\n"),
         "{t}"
     );
     assert!(t.contains("  src/ledger.rs  "), "{t}");
     let t = text(&w, "post_balance only_in_tests", code);
     assert!(t.starts_with(head), "{t}");
     assert!(t.contains("src/ledger.rs:1-2  post_balance"), "{t}");
-    assert!(!t.contains("no symbol named"), "{t}");
+    assert!(!t.contains("no indexed definition of"), "{t}");
     assert_eq!(text(&w, "zq", code), "no matches\n");
 }
 
@@ -215,7 +218,7 @@ fn a_name_only_code_defines_is_not_missing_under_tests() {
         "{t}"
     );
     assert!(t.contains("\n  src/ledger.rs:1-2  post_balance"), "{t}");
-    assert!(!t.contains("no symbol named"), "{t}");
+    assert!(!t.contains("no indexed definition of"), "{t}");
     // The test pages that mention it follow, as `tests` ranked them on main.
     let (pointer, ranked) = t
         .split_once("\nthe test pages below match its words\n")
@@ -229,7 +232,7 @@ fn a_name_only_code_defines_is_not_missing_under_tests() {
     assert!(t.contains("tests/ledger_flow.rs:2-2  only_in_tests"), "{t}");
     let t = text(&w, "post_balance zq_xv", tests);
     assert!(
-        t.contains("no symbol named zq_xv; the pages below match their words\n"),
+        t.contains("no indexed definition of zq_xv; the pages below match their words\n"),
         "{t}"
     );
     let v = json(&w, "post_balance", tests);
@@ -347,7 +350,7 @@ fn page_callers_and_hint_keep_test_pages() {
 }
 
 /// A header past the member cap: its members are no items, and a query for
-/// one says so instead of "no symbol named".
+/// one says so instead of "no indexed definition of".
 #[test]
 fn a_member_of_a_file_past_the_cap_is_not_called_missing() {
     let cap = wiki_code::MEMBERS_PER_FILE;
@@ -371,7 +374,7 @@ fn a_member_of_a_file_past_the_cap_is_not_called_missing() {
         )),
         "{t}"
     );
-    assert!(!t.contains("no symbol named"), "{t}");
+    assert!(!t.contains("no indexed definition of"), "{t}");
     let v = json(&w, "slot3_4", None);
     assert_eq!(
         v[0]["unindexed"],
@@ -380,7 +383,38 @@ fn a_member_of_a_file_past_the_cap_is_not_called_missing() {
     // A name the file does not hold is still missing; other files index theirs.
     for q in ["slot_nowhere", "lot3_4", "slot3_"] {
         let t = text(&w, q, None);
-        assert!(t.starts_with(&format!("no symbol named {q}")), "{t}");
+        assert!(
+            t.starts_with(&format!("no indexed definition of {q}")),
+            "{t}"
+        );
     }
     assert!(text(&w, "pane_width", None).contains("src/pane.h:2-2  Pane::pane_width"));
+}
+
+/// The missing-name line claims only what the index knows: no indexed
+/// definition. When a page the answer shows holds the name as a whole word,
+/// the line says where; a part of a word is no occurrence.
+#[test]
+fn the_missing_line_says_where_a_shown_page_holds_the_name() {
+    let (_d, w) = common::compiled_wiki(&[
+        (
+            "src/paint.js",
+            "// paint mix helpers\nconst Store = {};\nStore.paint_mix = function () {};\n",
+        ),
+        ("src/other.rs", "pub fn paint_mixer() {}\n"),
+    ]);
+    let t = text(&w, "paint_mix", None);
+    assert!(
+        t.starts_with(
+            "no indexed definition of paint_mix (occurs in src/paint.js); the pages below match its words\n"
+        ),
+        "{t}"
+    );
+    assert_eq!(text(&w, "zq_xv", None), "no indexed definition of zq_xv\n");
+    let v = json(&w, "paint_mix", None);
+    assert_eq!(
+        v[0]["occurs_in"],
+        serde_json::json!([{"name": "paint_mix", "path": "src/paint.js"}])
+    );
+    assert_eq!(v[0]["no_symbol"], serde_json::json!(["paint_mix"]));
 }

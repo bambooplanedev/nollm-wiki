@@ -244,6 +244,9 @@ struct Answer {
     other_hits: Vec<Hit>,
     /// The other names no item defines (`Wiki::not_found`).
     missing: Vec<String>,
+    /// Of `missing`, those a shown page holds as a word, with its path
+    /// (`Wiki::occurs_in`).
+    occurs: Vec<(String, String)>,
     /// The hits are the ranked pages: no name of the query is defined
     /// (under `tests`, the names only code defines count as not defined).
     ranked: bool,
@@ -330,6 +333,9 @@ fn answer(
     let kept = if keep { other_only.len() } else { 0 };
     let ranked = !missing.is_empty() || kept > 0;
     let ranked = ranked && missing.len() + kept == name_count;
+    let missing = as_typed(missing);
+    let shown: Vec<&Hit> = other_hits.iter().chain(&hits).collect();
+    let occurs = w.occurs_in(&missing, &shown);
     Answer {
         unindexed,
         tests_cut: tests_cut && other_only.is_empty(),
@@ -337,7 +343,8 @@ fn answer(
         other_only: as_typed(other_only),
         other,
         other_hits,
-        missing: as_typed(missing),
+        missing,
+        occurs,
         ranked,
         hits,
     }
@@ -387,11 +394,23 @@ pub fn search_text(
         }
     }
     if !a.missing.is_empty() {
-        let names = a.missing.join(", ");
+        let names: Vec<String> = a
+            .missing
+            .iter()
+            .map(|n| match a.occurs.iter().find(|(o, _)| o == n) {
+                Some((_, path)) => format!("{n} (occurs in {path})"),
+                None => n.clone(),
+            })
+            .collect();
+        let names = names.join(", ");
         out += &match (a.hits.is_empty() || !a.ranked, a.missing.len() + a.kept) {
-            (true, _) => format!("no symbol named {names}\n"),
-            (false, 1) => format!("no symbol named {names}; the pages below match its words\n"),
-            (false, _) => format!("no symbol named {names}; the pages below match their words\n"),
+            (true, _) => format!("no indexed definition of {names}\n"),
+            (false, 1) => {
+                format!("no indexed definition of {names}; the pages below match its words\n")
+            }
+            (false, _) => {
+                format!("no indexed definition of {names}; the pages below match their words\n")
+            }
         };
     }
     if !a.hits.is_empty() || (a.missing.is_empty() && a.other_only.is_empty()) {
@@ -435,6 +454,14 @@ pub fn search_json_text(
         }
         if !a.missing.is_empty() {
             first["no_symbol"] = a.missing.into();
+        }
+        if !a.occurs.is_empty() {
+            let o: Vec<_> = a
+                .occurs
+                .iter()
+                .map(|(name, path)| serde_json::json!({"name": name, "path": path}))
+                .collect();
+            first["occurs_in"] = o.into();
         }
         if let (false, Some(other)) = (a.other_only.is_empty(), &a.other) {
             first[format!("{}_only", kind_words(other).1)] = a.other_only.into();

@@ -722,7 +722,9 @@ matching:
   no lines: a module is no item. Such a query with any defined or stem page
   gets just those lines, page by page in the order names first land, with no
   per-page cap; `not_found` lists the names with neither and
-  `serve::search_text` prints `no symbol named <name>` before the hits,
+  `serve::search_text` prints `no indexed definition of <name>` before the hits
+  (`<name> (occurs in <path>)` when a shown hit's body holds it as a word,
+  `Wiki::occurs_in`; no other body is read),
   ending `; the pages below match its words` (`their` for several) only
   when no name is defined, so the hits are the ranked pages. There each
   non-nested function or method line carries `called_by`
@@ -764,7 +766,7 @@ matching:
   for `tests`) would find (a definition on, or the module stem of, such a
   page), and the line output opens with `<name>: in test pages only; use
   kind "tests"` (or `in code pages only; use kind "code"`) in place of
-  `no symbol named`, then those names' definitions there
+  `no indexed definition of`, then those names' definitions there
   (`Wiki::definitions_in`: `lift_names` under that kind, so the same cap and
   marker) and, under `code`, no ranked pages for them, the other names
   being answered as a query of their own, so one call gives the definition.
@@ -788,7 +790,7 @@ matching:
   count (`CodeFile::members_unindexed`,
   `index.json`'s `members_unindexed`, absent at 0); a missing name such a
   page's body holds as a word (`Wiki::in_unindexed_members`) gets
-  `<name>: members of <path> are not indexed` instead of `no symbol named`.
+  `<name>: members of <path> are not indexed` instead of `no indexed definition of`.
   The largest hand-written count on nine C/C++ trees was 1,322 members in
   one file; a generated register header held 64,000. The MCP `format` parameter and the CLI
   `--format` choose between them; `lines` is the default for both.
