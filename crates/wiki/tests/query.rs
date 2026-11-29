@@ -3118,7 +3118,7 @@ fn an_enum_value_is_found_by_its_exact_name_only() {
         t.contains("  src/shade.h:2-2  Shade::kDark  kDark = 3\n"),
         "{t}"
     );
-    assert!(!t.contains("no symbol named"), "{t}");
+    assert!(!t.contains("no indexed definition of"), "{t}");
     let t = text("TONE_LOW");
     assert!(
         t.contains("  src/shade.h:3-3  Tone::TONE_LOW  TONE_LOW\n"),
@@ -3176,7 +3176,7 @@ fn a_gtest_test_is_found_by_name_suite_and_both() {
         ] {
             let t = wiki::serve::search_text(&w, q, kind.as_ref(), None, Some(10));
             assert!(t.contains(line), "{q} {kind:?}: {t}");
-            assert!(!t.contains("no symbol named"), "{q}: {t}");
+            assert!(!t.contains("no indexed definition of"), "{q}: {t}");
             assert!(!t.contains("KeepsOrder"), "{q}: {t}");
         }
         // A suite that is no item names its tests, three and a count.
@@ -3189,7 +3189,7 @@ fn a_gtest_test_is_found_by_name_suite_and_both() {
             ),
             "{t}"
         );
-        assert!(!t.contains("no symbol named"), "{t}");
+        assert!(!t.contains("no indexed definition of"), "{t}");
     }
     let v: serde_json::Value = serde_json::from_str(&wiki::serve::search_json_text(
         &w,
@@ -3225,7 +3225,7 @@ fn a_gtest_test_is_found_by_name_suite_and_both() {
     }
     // A dotted word that names nothing stays a plain query.
     let t = wiki::serve::search_text(&w, "LedgerSuite.Nowhere", None, None, Some(10));
-    assert!(!t.contains("no symbol named"), "{t}");
+    assert!(!t.contains("no indexed definition of"), "{t}");
 }
 
 const TRIM_FILES: [(&str, &str); 3] = [
@@ -3279,7 +3279,7 @@ fn a_dotted_name_is_qualified_for_code_only_and_echoed_as_typed() {
         Some(10),
     );
     assert!(t.contains("  docs/notes.md  "), "{t}");
-    assert!(!t.contains("no symbol named"), "{t}");
+    assert!(!t.contains("no indexed definition of"), "{t}");
     let t = wiki::serve::search_text(
         &w,
         "LedgerSuite.PostsTwice",
@@ -3392,4 +3392,40 @@ fn a_dotted_word_only_tests_define_keeps_its_code_pages() {
         Some(10),
     );
     assert!(!t.contains("src/panel.cpp"), "{t}");
+}
+
+/// A path whose extension no compiled page has is a file the wiki does not
+/// compile: the error says so, with no unrelated `closest:` names. A known
+/// extension, the same file name elsewhere and a skipped folder keep theirs.
+#[test]
+fn page_on_an_extension_no_page_has_says_it_is_not_compiled() {
+    let (_d, w) = common::compiled_wiki(&[
+        ("src/store.rs", "pub struct Store;\n"),
+        ("src/paint_mix.rs", "pub fn paint_mix() {}\n"),
+    ]);
+    let e = w.resolve("app/Store.java").unwrap_err();
+    assert_eq!(
+        e,
+        "\"app/Store.java\": `.java` files are not compiled; read it with your file tool"
+    );
+    // No path and nothing near: the note still beats an empty answer.
+    let e = w.resolve("Quux.java").unwrap_err();
+    assert!(e.contains("`.java` files are not compiled"), "{e}");
+    let e = w.resolve("src/missing/paint.rs").unwrap_err();
+    assert!(e.contains("closest: paint_mix"), "{e}");
+    let e = w.resolve("other/store.rs").unwrap_err();
+    assert!(e.contains("closest: store"), "{e}");
+    let e = w.resolve("vendor/Store.java").unwrap_err();
+    assert!(e.contains("skipped `vendor` folder"), "{e}");
+    // A compiled extension no page has, or a dotted name, keeps the ids.
+    for a in [
+        "docs/store.md",
+        "Store.paint_mix",
+        "Store.render",
+        "paint.models",
+        "store.v2",
+    ] {
+        let e = w.resolve(a).unwrap_err();
+        assert!(e.contains("closest: "), "{a}: {e}");
+    }
 }

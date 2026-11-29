@@ -302,12 +302,6 @@ impl Wiki {
         kind: Option<&KindFilter>,
         tag: Option<&str>,
     ) -> Vec<(String, String, usize)> {
-        let word = |c: char| c.is_alphanumeric() || c == '_';
-        let holds = |body: &str, n: &str| {
-            body.match_indices(n).any(|(at, _)| {
-                !body[..at].ends_with(word) && !body[at + n.len()..].starts_with(word)
-            })
-        };
         let mut pages: Vec<&Entry> = self
             .entries
             .values()
@@ -319,6 +313,22 @@ impl Wiki {
             .filter_map(|n| {
                 let e = pages.iter().find(|e| holds(self.body(&e.id), n))?;
                 Some((n.clone(), e.path.clone(), e.members_unindexed))
+            })
+            .collect()
+    }
+
+    /// Of `names` (`not_found`), each one the first code page of `hits`
+    /// holds as a whole word: `(name, path)`. Only the pages an answer
+    /// already shows are read, never every body; a docs page or memory note
+    /// holding the name is no place of code.
+    pub fn occurs_in(&self, names: &[String], hits: &[&Hit]) -> Vec<(String, String)> {
+        names
+            .iter()
+            .filter_map(|n| {
+                let h = hits
+                    .iter()
+                    .find(|h| self.is_code(&h.id) && holds(self.body(&h.id), n))?;
+                Some((n.clone(), h.path.clone()))
             })
             .collect()
     }
@@ -826,4 +836,12 @@ impl Wiki {
                 .collect();
         }
     }
+}
+
+/// Whether `body` holds `n` as a whole word (no letter, digit or `_` on
+/// either side).
+fn holds(body: &str, n: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    body.match_indices(n)
+        .any(|(at, _)| !body[..at].ends_with(word) && !body[at + n.len()..].starts_with(word))
 }

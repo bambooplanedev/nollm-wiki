@@ -384,3 +384,19 @@ fn outline_drops_bare_and_closing_hashes() {
         "{o}"
     );
 }
+
+/// A code page with no items on a current wiki (a macro-only header): the
+/// outline says so plainly, without the recompile advice meant for a wiki
+/// that has no `items.json`.
+#[test]
+fn page_with_no_items_on_a_current_wiki_says_read_the_file() {
+    let (_d, w) = common::compiled_wiki(&[
+        ("src/flags.h", "#define PAINT_MIX 1\n#define STORE_MAX 8\n"),
+        ("src/store.rs", "pub struct Store;\n"),
+    ]);
+    let o = outline(&w, "flags");
+    assert!(
+        o.ends_with("\nno symbol lines for this file; read it with your file tool\n"),
+        "{o}"
+    );
+}

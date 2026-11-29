@@ -413,6 +413,8 @@ pub struct Wiki {
     /// Code items per page, read once from `items.json`; empty when that file
     /// is missing or invalid (older wikis).
     items: BTreeMap<String, Vec<CodeItem>>,
+    /// `items.json` was read: a page without items has none, not unknown ones.
+    has_items: bool,
     /// Per page with items: the fields `symbol_fields` builds from them.
     symbol_fields: BTreeMap<String, SymbolFields>,
     /// Each function's callers by its `path:start-end` (`callers_index`).
@@ -454,11 +456,12 @@ impl Wiki {
                 Some((id.clone(), body))
             })
             .collect();
-        let items: BTreeMap<String, Vec<CodeItem>> =
+        let items: Option<BTreeMap<String, Vec<CodeItem>>> =
             std::fs::read_to_string(dir.join("items.json"))
                 .ok()
-                .and_then(|t| serde_json::from_str(&t).ok())
-                .unwrap_or_default();
+                .and_then(|t| serde_json::from_str(&t).ok());
+        let has_items = items.is_some();
+        let items = items.unwrap_or_default();
         let symbol_fields = entries
             .values()
             .filter_map(|e| {
@@ -477,10 +480,39 @@ impl Wiki {
             entries,
             bodies,
             items,
+            has_items,
             symbol_fields,
             callers,
             by_name: std::sync::OnceLock::new(),
         })
+    }
+
+    /// `KindFilter::parse_arg`, then `check_kind`.
+    pub fn kind_arg(&self, s: &str) -> Result<KindFilter, String> {
+        let f = KindFilter::parse_arg(s)?;
+        self.check_kind(&f)?;
+        Ok(f)
+    }
+
+    /// An exact kind no page has is an error naming the kinds this index
+    /// holds, not a filter that matches nothing. An index with no pages (no
+    /// compile yet) rejects nothing.
+    pub fn check_kind(&self, f: &KindFilter) -> Result<(), String> {
+        let KindFilter::Exact(k) = f else {
+            return Ok(());
+        };
+        let label = k.label();
+        if self.entries.is_empty() || self.entries.values().any(|e| e.kind == label) {
+            return Ok(());
+        }
+        let kinds: BTreeSet<&str> = self.entries.values().map(|e| e.kind.as_str()).collect();
+        let has = kinds.into_iter().collect::<Vec<_>>().join(", ");
+        Err(format!("no pages of kind {label}; this index has {has}"))
+    }
+
+    /// Whether `items.json` was read (`load`); an older wiki has none.
+    pub(crate) fn has_items(&self) -> bool {
+        self.has_items
     }
 
     /// A page's code items, as compiled; empty when it has none.

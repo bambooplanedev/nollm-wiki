@@ -722,7 +722,9 @@ matching:
   no lines: a module is no item. Such a query with any defined or stem page
   gets just those lines, page by page in the order names first land, with no
   per-page cap; `not_found` lists the names with neither and
-  `serve::search_text` prints `no symbol named <name>` before the hits,
+  `serve::search_text` prints `no indexed definition of <name>` before the hits
+  (`<name> (occurs in <path>)` when a shown code hit's body holds it as a word,
+  `Wiki::occurs_in`; no other body is read),
   ending `; the pages below match its words` (`their` for several) only
   when no name is defined, so the hits are the ranked pages. There each
   non-nested function or method line carries `called_by`
@@ -744,8 +746,11 @@ matching:
   (code pages on an `is_test_path` path, in every language: there is no
   `tests:<lang>`, so the `use kind "tests"` lines of a `code:<lang>` search
   widen it to all languages), `docs` (`markdown` and `text`) or
-  an exact kind; the MCP `kind` and CLI `--kind` share it and its error
-  text. In `search`, `code` and `code:<lang>` also leave out test pages
+  an exact kind (`code:c`, `code:h` and every other C++-spec extension
+  mean `code:cpp`); the MCP `kind` and CLI `--kind` share it and its error
+  text, and `Wiki::check_kind` rejects an exact kind no page has, naming the
+  kinds the index holds (not on an index with no pages; `serve` checks only
+  a current snapshot, so a stale one answers with its stale line). In `search`, `code` and `code:<lang>` also leave out test pages
   (`KindFilter::drops_tests`, `Entry::shown`), and only there: `neighbors`
   with `code` and the prompt hint's internal `Code` filter keep them.
   `search_terms` counts `N`, `df` and `avglen` over every code page for both
@@ -762,7 +767,7 @@ matching:
   for `tests`) would find (a definition on, or the module stem of, such a
   page), and the line output opens with `<name>: in test pages only; use
   kind "tests"` (or `in code pages only; use kind "code"`) in place of
-  `no symbol named`, then those names' definitions there
+  `no indexed definition of`, then those names' definitions there
   (`Wiki::definitions_in`: `lift_names` under that kind, so the same cap and
   marker) and, under `code`, no ranked pages for them, the other names
   being answered as a query of their own, so one call gives the definition.
@@ -786,7 +791,7 @@ matching:
   count (`CodeFile::members_unindexed`,
   `index.json`'s `members_unindexed`, absent at 0); a missing name such a
   page's body holds as a word (`Wiki::in_unindexed_members`) gets
-  `<name>: members of <path> are not indexed` instead of `no symbol named`.
+  `<name>: members of <path> are not indexed` instead of `no indexed definition of`.
   The largest hand-written count on nine C/C++ trees was 1,322 members in
   one file; a generated register header held 64,000. The MCP `format` parameter and the CLI
   `--format` choose between them; `lines` is the default for both.
@@ -805,7 +810,10 @@ values, nested values only when nothing else has the name, each as
 `Wiki::skipped_path`: a relative path whose outermost pruned directory
 (`walk::pruned_dir`, the `SKIPPED_DIRS` and hidden-folder rule) is not at or
 above the compile input's name (`root`), and under which no indexed page
-lives, gets a note that the folder is not compiled. `neighbors` then BFS-collects ids to
+lives, gets a note that the folder is not compiled; then a path whose
+extension no extractor claims (`Registry::handles`), when the candidates came from the shared
+word, gets a note that such files are not compiled instead of them, when it
+has a `/` or there are no candidates (`Store.render` keeps them). `neighbors` then BFS-collects ids to
 `depth` hops over both edge directions, then builds a budgeted context pack:
 
 - `--max-tokens` is a hard ceiling on the pack's estimated size, using

@@ -9,7 +9,6 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use wiki::generator::generate_corpus;
-use wiki::model::KindFilter;
 use wiki::query::{PackBudget, Wiki};
 use wiki::setup::{Agent, Scope, SetupOptions};
 use wiki::{compile, CompileOptions};
@@ -362,7 +361,7 @@ fn main() -> Result<()> {
             let w = Wiki::load(&wiki_dir(dir)).context("load wiki")?;
             let kind = kind
                 .as_deref()
-                .map(KindFilter::parse_arg)
+                .map(|k| w.kind_arg(k))
                 .transpose()
                 .map_err(anyhow::Error::msg)?;
             let budget = PackBudget {
@@ -461,7 +460,7 @@ fn main() -> Result<()> {
             let w = Wiki::load(&wiki_dir(dir)).context("load wiki")?;
             let kind = kind
                 .as_deref()
-                .map(KindFilter::parse_arg)
+                .map(|k| w.kind_arg(k))
                 .transpose()
                 .map_err(anyhow::Error::msg)?;
             let q = query.as_deref().unwrap_or("");

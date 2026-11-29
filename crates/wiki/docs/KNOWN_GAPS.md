@@ -168,10 +168,13 @@ per question is noise-level: treat single results as anecdotes.
   (the definition is added, not moved first). A name defined by no item, such
   as a lambda, a local variable, a field outside C/C++, a function nested in
   another outside Python, or a
-  Python function in a shell heredoc (`python3 - <<'PY'`), gets `no symbol named`.
+  Python function in a shell heredoc (`python3 - <<'PY'`), gets `no indexed definition of`.
+  The line adds `(occurs in <path>)` only when a code page the answer shows holds
+  the name as a word; a page outside the answer that holds it is not named
+  (no body beyond the shown pages is read).
   A C/C++ file with more than 2,000 data members indexes none of them
   (its other items stay); a query for one names the file instead of
-  `no symbol named`, but only when the file holds the name as a word.
+  `no indexed definition of`, but only when the file holds the name as a word.
   Enum values (C/C++ enumerators, Rust variants, TS enum members) follow
   the same rule under their own count of 2,000. They are found by exact
   name only when the name is identifier-shaped (`kDark`, `TONE_LOW`); a
@@ -196,10 +199,10 @@ per question is noise-level: treat single results as anecdotes.
   method named `(*make)`, as before members were indexed. A namespace is in no owner chain: `ns::Class::name` finds an
   owned `Class::name` only when no item matches the whole qualified name, and
   any namespace prefix is accepted then; `ns::f` does not find a free `f`.
-  A one-letter shell global (`I`) is not found and gets no `no symbol named` line: a one-letter word is not identifier-shaped.
+  A one-letter shell global (`I`) is not found and gets no `no indexed definition of` line: a one-letter word is not identifier-shaped.
   A name the other side of the test split defines is not called missing
   (`code` points to `tests` and `tests` to `code`, with the definitions), but
-  `code:<lang>` and `docs` searches still answer `no symbol named` for a name
+  `code:<lang>` and `docs` searches still answer `no indexed definition of` for a name
   defined only in another language or kind.
   A gtest test is found as `Suite::Name` only in the five plain macro forms
   over two bare names; a test from another framework's macro, a macro
@@ -612,6 +615,6 @@ per question is noise-level: treat single results as anecdotes.
 - The ratio branch of the gate (a note scoring twice the best code hit) can
   be gamed by a note whose summary is stuffed with common code words; the
   origin label on the row is the defence, nothing filters such a note.
-- A name asked in the wrong case (`orderBook` for `OrderBook`) gets `no symbol named` as a definition; the ranked list still shows it.
+- A name asked in the wrong case (`orderBook` for `OrderBook`) gets `no indexed definition of` as a definition; the ranked list still shows it.
 - Shell: tree-sitter-bash folds a `\.` that starts a line after another command into that command, so that `source` import is not captured.
 - A `--memory DIR` folder is always labelled `local`, even when it sits inside the repo and co-authors committed it; only `.agents/memory` gets a git origin.

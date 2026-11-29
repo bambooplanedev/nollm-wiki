@@ -909,7 +909,7 @@ fn cli_search_says_which_names_it_did_not_find() {
         .success();
     let out = String::from_utf8(o.get_output().stdout.clone()).unwrap();
     assert!(out.contains("a.py:1-2  _ack"), "{out}");
-    assert!(out.starts_with("no symbol named _nope\n"), "{out}");
+    assert!(out.starts_with("no indexed definition of _nope\n"), "{out}");
     assert!(!out.contains("not found:"), "{out}");
 }
 
@@ -1068,4 +1068,19 @@ fn serve_ends_when_stdout_closes() {
     };
     assert!(!status.success());
     drop(stdin);
+}
+
+/// An index with no pages (before the first compile of a tree) rejects no
+/// exact kind: it answers as the plain parse did, with no empty kind list.
+#[test]
+fn an_exact_kind_on_an_empty_index_is_no_error() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("index.json"), r#"{"entries":[]}"#).unwrap();
+    Command::cargo_bin("wiki")
+        .unwrap()
+        .args(["search", "paint", "--kind", "code:rust", "--dir"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stderr(contains("no pages of kind").not());
 }

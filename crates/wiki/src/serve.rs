@@ -213,6 +213,15 @@ fn invalid_params(message: impl Into<String>) -> RpcError {
     (INVALID_PARAMS, message.into())
 }
 
+/// `Wiki::check_kind` on a current snapshot; a stale one (a recompile may
+/// be adding the first page of that kind) rejects nothing.
+fn check_kind(wiki: &Wiki, kind: Option<&KindFilter>, stale: Option<&str>) -> Result<(), RpcError> {
+    match kind {
+        Some(k) if stale.is_none() => wiki.check_kind(k).map_err(invalid_params),
+        _ => Ok(()),
+    }
+}
+
 /// A `tools/call` result: the text (an error result for `Err`), then the
 /// stale line, if any, as a second text block.
 fn tool_result(r: Result<String, String>, stale: Option<&str>) -> Value {
@@ -379,7 +388,9 @@ impl WikiServer {
             };
             return Ok(tool_result(Ok(text), None));
         }
+        // After `docs`, which never waits on a compile.
         let (wiki, stale) = self.state.snapshot();
+        check_kind(&wiki, kind.as_ref(), stale.as_deref())?;
         // A tag-only listing (no query words) stays unbounded by default.
         let has_words = p.query.chars().any(char::is_alphanumeric);
         let limit = p.limit.or(has_words.then_some(DEFAULT_SEARCH_LIMIT));
@@ -398,13 +409,14 @@ impl WikiServer {
             .map(KindFilter::parse_arg)
             .transpose()
             .map_err(invalid_params)?;
+        let (wiki, stale) = self.state.snapshot();
+        check_kind(&wiki, kind.as_ref(), stale.as_deref())?;
         let budget = PackBudget {
             max_tokens: Some(p.max_tokens.unwrap_or(DEFAULT_NEIGHBORS_MAX_TOKENS)),
             max_nodes: p.max_nodes,
             full_neighbors: p.full.unwrap_or(false),
             kind,
         };
-        let (wiki, stale) = self.state.snapshot();
         let r = wiki.resolve(&p.id).and_then(|id| match &p.symbol {
             Some(symbol) => wiki.calls(&id, symbol, p.depth, budget.max_tokens),
             None => wiki

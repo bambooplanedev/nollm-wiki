@@ -122,3 +122,28 @@ fn a_c_function_returning_a_deep_or_function_pointer_is_a_symbol_with_callers() 
         "{out}"
     );
 }
+
+/// C files are `code:cpp` pages, so `code:c` (or `code:h`) means that kind;
+/// a language no page has is an error naming the kinds the index holds,
+/// never a `no indexed definition of` line for every name.
+#[test]
+fn code_c_is_the_cpp_kind_and_an_absent_language_names_the_kinds() {
+    let (_d, w) = common::compiled_wiki(&[
+        ("src/tool.c", "int paint_mix(int a) {\n  return a;\n}\n"),
+        ("src/store.rs", "pub struct Store;\n"),
+    ]);
+    for k in ["code:c", "code:h", "code:cpp"] {
+        let f = w.kind_arg(k).unwrap();
+        let t = wiki::serve::search_text(&w, "paint_mix", Some(&f), None, Some(10));
+        assert!(t.contains("\n  src/tool.c:1-3  paint_mix  "), "{k}: {t}");
+    }
+    assert_eq!(
+        w.kind_arg("code:java").unwrap_err(),
+        "no pages of kind code:java; this index has code:cpp, code:rust"
+    );
+    assert!(w
+        .kind_arg("bogus")
+        .unwrap_err()
+        .starts_with("unknown kind \"bogus\""));
+    assert!(w.kind_arg("code").is_ok() && w.kind_arg("docs").is_ok());
+}
