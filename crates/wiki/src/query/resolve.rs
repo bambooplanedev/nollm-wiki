@@ -98,6 +98,19 @@ impl Wiki {
     pub fn resolve(&self, arg: &str) -> Result<String, String> {
         self.resolve_near(arg).map_err(|(near, by_word)| {
             self.skipped_path(arg).unwrap_or_else(|| {
+                // No page shares the file name: a file of an extension the
+                // compile has no extractor for was never compiled; its words
+                // name nothing. An extension is letters and digits (`1.2` or
+                // `Store.paint_mix` is no file name).
+                let norm = norm_path(arg);
+                let ext = wiki_code::support::ext_of(&norm);
+                let file_ext = ext.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && ext.chars().all(|c| c.is_ascii_alphanumeric());
+                if by_word && file_ext && !crate::formats::Registry::default().handles(&norm) {
+                    return format!(
+                        "{arg:?}: `.{ext}` files are not compiled; read it with your file tool"
+                    );
+                }
                 let defined = if by_word {
                     self.defined_as_stem(arg)
                 } else {

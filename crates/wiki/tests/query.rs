@@ -3393,3 +3393,30 @@ fn a_dotted_word_only_tests_define_keeps_its_code_pages() {
     );
     assert!(!t.contains("src/panel.cpp"), "{t}");
 }
+
+/// A path whose extension no compiled page has is a file the wiki does not
+/// compile: the error says so, with no unrelated `closest:` names. A known
+/// extension, the same file name elsewhere and a skipped folder keep theirs.
+#[test]
+fn page_on_an_extension_no_page_has_says_it_is_not_compiled() {
+    let (_d, w) = common::compiled_wiki(&[
+        ("src/store.rs", "pub struct Store;\n"),
+        ("src/paint_mix.rs", "pub fn paint_mix() {}\n"),
+    ]);
+    let e = w.resolve("app/Store.java").unwrap_err();
+    assert_eq!(
+        e,
+        "\"app/Store.java\": `.java` files are not compiled; read it with your file tool"
+    );
+    let e = w.resolve("src/missing/paint.rs").unwrap_err();
+    assert!(e.contains("closest: paint_mix"), "{e}");
+    let e = w.resolve("other/store.rs").unwrap_err();
+    assert!(e.contains("closest: store"), "{e}");
+    let e = w.resolve("vendor/Store.java").unwrap_err();
+    assert!(e.contains("skipped `vendor` folder"), "{e}");
+    // A compiled extension no page has, or a dotted name, keeps the ids.
+    for a in ["docs/store.md", "Store.paint_mix"] {
+        let e = w.resolve(a).unwrap_err();
+        assert!(e.contains("closest: "), "{a}: {e}");
+    }
+}
