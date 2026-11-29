@@ -15,6 +15,10 @@ use crate::rewrite::mask_fenced_code;
 /// before `items.json` existed.
 const NO_ITEMS: &str = "no items — recompile with a current wiki for symbol lines";
 
+/// The last line of a code page with no items (or only search-only nested
+/// ones) on a wiki that has `items.json`: a macro-only header, a wrapper.
+const NO_SYMBOLS: &str = "no symbol lines for this file; read it with your file tool";
+
 /// The last line of a code page whose items are all top-level calls.
 const NO_FUNCTIONS: &str = "no functions";
 
@@ -238,7 +242,9 @@ fn parse<'a>(w: &'a Wiki, id: &str) -> Option<Outline<'a>> {
     let body = match SourceKind::parse(&e.kind) {
         Some(SourceKind::Code { .. }) => match w.items(id) {
             // Nested items are search-only: a page of them alone reads as before.
-            items if items.iter().all(|i| i.nested) => Body::NoItems(NO_ITEMS),
+            items if items.iter().all(|i| i.nested) => {
+                Body::NoItems(if w.has_items() { NO_SYMBOLS } else { NO_ITEMS })
+            }
             items
                 if items
                     .iter()
