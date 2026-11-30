@@ -1388,3 +1388,31 @@ fn a_bare_macro_line_before_a_namespace_or_a_type_hides_no_item() {
         ]
     );
 }
+
+/// A bare macro after the parameters (`noexcept` spelled as a macro) is no
+/// declarator, even with another macro or a `virtual` before the return type:
+/// the function is still an item.
+#[test]
+fn a_bare_macro_after_the_parameters_hides_no_function() {
+    let src = "HOT int spin(int n) NO_THROW { return n; }\n\nstruct Cog {\n  virtual int teeth() NO_THROW { return 8; }\n  HOT void turn(int n) NO_THROW {}\n};\n";
+    assert_eq!(
+        item_rows("src/gear.h", src),
+        [
+            "Fn spin | HOT int spin(int n) | 1-1",
+            "Type Cog | struct Cog | 3-6",
+            "Method teeth | virtual int teeth() | 4-4",
+            "Method turn | HOT void turn(int n) | 5-5",
+        ]
+    );
+    // Each one line: the macro before the return type still leaves an ERROR
+    // there, so the freed text is as damaged as the original.
+    let src =
+        "HOT int spin(int n) NO_THROW { return n; }\nHOT int stop(int n) NO_THROW { return n; }\n";
+    assert_eq!(
+        item_rows("src/gear.h", src),
+        [
+            "Fn spin | HOT int spin(int n) | 1-1",
+            "Fn stop | HOT int stop(int n) | 2-2",
+        ]
+    );
+}
