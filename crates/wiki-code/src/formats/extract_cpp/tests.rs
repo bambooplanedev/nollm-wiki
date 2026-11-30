@@ -1388,3 +1388,12 @@ fn a_bare_macro_line_before_a_namespace_or_a_type_hides_no_item() {
         ]
     );
 }
+
+/// A file with errors and a deep expression (generated code) extracts
+/// without overflowing the stack: the damage count walks no deeper per node.
+#[test]
+fn a_deep_expression_in_a_broken_file_does_not_overflow_the_stack() {
+    let sum = vec!["1"; 60_000].join("+");
+    let src = format!("int total = {sum};\nint broken( {{\n");
+    assert!(item_rows("src/sum.cpp", &src).contains(&"Value total | int total | 1-1".to_string()));
+}

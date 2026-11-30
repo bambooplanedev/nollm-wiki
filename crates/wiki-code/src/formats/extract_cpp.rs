@@ -923,12 +923,19 @@ fn blank_bare_macros(mut text: String, tree: &Tree) -> String {
     text
 }
 
-/// Lines under the outermost ERROR nodes plus one per MISSING node.
+/// Lines under the outermost ERROR nodes plus one per MISSING node. A stack,
+/// not recursion: a generated expression nests deeper than the thread's stack.
 fn damage(n: Node) -> usize {
-    if n.is_error() {
-        return n.end_position().row - n.start_position().row + 1;
+    let (mut lines, mut todo) = (0, vec![n]);
+    while let Some(n) = todo.pop() {
+        if n.is_error() {
+            lines += n.end_position().row - n.start_position().row + 1;
+        } else {
+            lines += usize::from(n.is_missing());
+            todo.extend(n.children(&mut n.walk()));
+        }
     }
-    usize::from(n.is_missing()) + n.children(&mut n.walk()).map(damage).sum::<usize>()
+    lines
 }
 
 /// `text` as the preprocessor's first branch, like ctags: conditional
