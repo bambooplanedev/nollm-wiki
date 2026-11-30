@@ -771,6 +771,11 @@ matching:
   (`Wiki::definitions_in`: `lift_names` under that kind, so the same cap and
   marker) and, under `code`, no ranked pages for them, the other names
   being answered as a query of their own, so one call gives the definition.
+  A `not_found` name left over under any kind filter that `not_found` with
+  no kind does not list (a `code:<lang>` or `docs` search for a name another
+  language defines) is `elsewhere`: `<name>: defined outside the kind
+  searched; search without kind` replaces `no indexed definition of`, and
+  the JSON first hit adds `elsewhere`.
   Under `tests` the whole query still ranks the test pages, which follow
   under `the test pages below match its words`: the tests that mention a
   code name are what a `tests` search for it is after (on one tree, 129 of

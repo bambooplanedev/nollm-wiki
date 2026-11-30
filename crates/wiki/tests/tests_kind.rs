@@ -430,3 +430,34 @@ fn the_missing_line_says_where_a_shown_page_holds_the_name() {
     );
     assert_eq!(v[0]["no_symbol"], serde_json::json!(["paint_mix"]));
 }
+
+/// A kind filter narrows what is searched, not what the index holds: a name
+/// another language or kind defines is not called undefined.
+#[test]
+fn search_under_a_language_kind_does_not_deny_a_definition_in_another() {
+    let (_d, w) = common::compiled_wiki(&[
+        ("src/paint.rs", "pub fn paint_mix() {}\n"),
+        ("src/shade.py", "def shade():\n    pass\n"),
+        ("docs/guide.md", "# Guide\n\nMix paints.\n"),
+    ]);
+    for k in ["code:python", "docs"] {
+        let kind = KindFilter::parse(k);
+        let t = text(&w, "paint_mix", kind.as_ref());
+        assert!(
+            t.starts_with("paint_mix: defined outside the kind searched; search without kind\n"),
+            "{k}: {t}"
+        );
+        assert!(
+            !t.contains("no indexed definition of paint_mix"),
+            "{k}: {t}"
+        );
+        let first = json(&w, "paint_mix", kind.as_ref()).into_iter().next();
+        if let Some(first) = first {
+            assert!(first.get("no_symbol").is_none(), "{k}: {first}");
+            assert_eq!(first["elsewhere"], serde_json::json!(["paint_mix"]));
+        }
+        // A name defined nowhere keeps the line.
+        let t = text(&w, "zq_xv", kind.as_ref());
+        assert!(t.starts_with("no indexed definition of zq_xv"), "{k}: {t}");
+    }
+}

@@ -244,6 +244,8 @@ struct Answer {
     other_hits: Vec<Hit>,
     /// The other names no item defines (`Wiki::not_found`).
     missing: Vec<String>,
+    /// Names the kind filter hides that another kind defines.
+    elsewhere: Vec<String>,
     /// Of `missing`, those a shown page holds as a word, with its path
     /// (`Wiki::occurs_in`).
     occurs: Vec<(String, String)>,
@@ -305,6 +307,10 @@ fn answer(
         .into_iter()
         .filter(|n| !other_only.contains(n))
         .collect();
+    // Under a kind filter, a name some other page defines is not undefined.
+    let (elsewhere, missing): (Vec<String>, Vec<String>) = missing
+        .into_iter()
+        .partition(|n| kind.is_some() && w.not_found(n, None, tag).is_empty());
     let (names, _) = Wiki::query_names(q);
     let names = names.into_iter().map(str::to_string).collect::<Vec<_>>();
     let rest: Vec<String> = names
@@ -334,6 +340,7 @@ fn answer(
     let ranked = !missing.is_empty() || kept > 0;
     let ranked = ranked && missing.len() + kept == name_count;
     let missing = as_typed(missing);
+    let elsewhere = as_typed(elsewhere);
     let shown: Vec<&Hit> = other_hits.iter().chain(&hits).collect();
     let occurs = w.occurs_in(&missing, &shown);
     Answer {
@@ -344,6 +351,7 @@ fn answer(
         other,
         other_hits,
         missing,
+        elsewhere,
         occurs,
         ranked,
         hits,
@@ -393,6 +401,12 @@ pub fn search_text(
             out += &format!("the {pages} pages below match {whose} words\n");
         }
     }
+    if !a.elsewhere.is_empty() {
+        out += &format!(
+            "{}: defined outside the kind searched; search without kind\n",
+            a.elsewhere.join(", ")
+        );
+    }
     if !a.missing.is_empty() {
         let names: Vec<String> = a
             .missing
@@ -413,7 +427,9 @@ pub fn search_text(
             }
         };
     }
-    if !a.hits.is_empty() || (a.missing.is_empty() && a.other_only.is_empty()) {
+    if !a.hits.is_empty()
+        || (a.missing.is_empty() && a.elsewhere.is_empty() && a.other_only.is_empty())
+    {
         out += &search_lines(&a.hits);
     }
     if a.tests_cut {
@@ -454,6 +470,9 @@ pub fn search_json_text(
         }
         if !a.missing.is_empty() {
             first["no_symbol"] = a.missing.into();
+        }
+        if !a.elsewhere.is_empty() {
+            first["elsewhere"] = a.elsewhere.into();
         }
         if !a.occurs.is_empty() {
             let o: Vec<_> = a

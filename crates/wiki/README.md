@@ -671,6 +671,8 @@ defined only on test pages, or the module name of a test file only, gets
 (the lines `tests` would give) and no ranked pages for it; with `tests`, a name only non-test code
 defines gets `<name>: in code pages only; use kind "code"` and its code definitions, then, unlike
 `code`, the test pages that rank for it under `the test pages below match its words`.
+Under any kind filter, a name the filter hides but another page defines (a `code:python` or `docs` search for a Rust function)
+gets `<name>: defined outside the kind searched; search without kind`, never `no indexed definition of`.
 The answer for the other names comes after it, as if they were the whole query. A gtest test
 (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`, `TYPED_TEST_P`) is the item `Suite::Name`: `Name`,
 `Suite::Name` and `Suite.Name` find it (in a code search, any word `A.B` that names an item as `A::B`
@@ -694,7 +696,7 @@ symbol `{path, start_line, end_line, name, signature, doc}`; a memory note adds 
 and, when they apply, `author`, `mine`, `edited` and `superseded_by`. The JSON answer is the line
 answer's: the other kind's definitions of a name only that kind defines come first, a symbol past the per-name cap
 adds `more: {count, pages, owned}` (the `+N more` line), and the first hit adds `no_symbol` and
-`tests_only` or `code_only` (lists of names), `unindexed` and `occurs_in` (`[{name, path}]`) and `tests_also_match: true` when
+`tests_only`, `code_only` or `elsewhere` (lists of names), `unindexed` and `occurs_in` (`[{name, path}]`) and `tests_also_match: true` when
 the line answer has those lines; the first test page after a `tests` pointer's code definitions adds
 `pages_match_words: true` (the `the test pages below match its words` line).
 An answer with no hit is `[]` and carries none of them.

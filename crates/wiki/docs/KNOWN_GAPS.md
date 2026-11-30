@@ -201,9 +201,9 @@ per question is noise-level: treat single results as anecdotes.
   any namespace prefix is accepted then; `ns::f` does not find a free `f`.
   A one-letter shell global (`I`) is not found and gets no `no indexed definition of` line: a one-letter word is not identifier-shaped.
   A name the other side of the test split defines is not called missing
-  (`code` points to `tests` and `tests` to `code`, with the definitions), but
-  `code:<lang>` and `docs` searches still answer `no indexed definition of` for a name
-  defined only in another language or kind.
+  (`code` points to `tests` and `tests` to `code`, with the definitions); under any
+  other kind filter a name defined elsewhere gets `defined outside the kind searched;
+  search without kind`, without its definitions.
   A gtest test is found as `Suite::Name` only in the five plain macro forms
   over two bare names; a test from another framework's macro, a macro
   wrapping `TEST`, or a parameterized instance name (`Inst/Suite.Name/0`)
