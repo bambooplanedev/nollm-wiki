@@ -711,9 +711,9 @@ to 3 places that define it (`defined in: app/images.py:1-3 thumbnail`, `Owner::n
 one per file, non-test files first, types and functions before values, and a C/C++ field only when
 nothing else has the name. A path under a folder the compile
 skips or a hidden folder gets a note that the folder is not compiled instead, with the `docs` search
-to use for Markdown. A path of an extension the wiki does not compile (`app/Store.java`), with no page of that file
+to use for Markdown. A path with a `/` of an extension the wiki does not compile (`app/Store.java`), with no page of that file
 name, gets a note that such files are not compiled, to read it with the file tool, and no closest
-ids; a dotted name without `/` (`Store.render`) keeps its closest ids when it has any. `neighbors` and `callers` resolve `<ID>` the same way.
+ids; a name without `/` (`Store.render`, `Quux.java`) never gets that note and keeps its closest ids and places. `neighbors` and `callers` resolve `<ID>` the same way.
 
 ```
 $ wiki page calls.rs --dir .nollm-wiki
