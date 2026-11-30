@@ -916,6 +916,24 @@ fn blank_bare_macros(mut text: String, tree: &Tree) -> String {
         "enum",
     ];
     let is_word_char = |c: char| c == '_' || c.is_ascii_alphanumeric();
+    let code_at = |p: usize| text.len() - text[p..].trim_start().len();
+    // Where each `*/` ends, so a block comment is found without reading it.
+    let closes: Vec<usize> = text.match_indices("*/").map(|(i, _)| i + 2).collect();
+    // Comments and further bare words (`END_A` then `BEGIN_B`) are skipped
+    // to reach that code: from a code start, where the skipped part ends.
+    let skip = |p: usize| {
+        if text[p..].starts_with("/*") {
+            return closes.get(closes.partition_point(|&e| e < p + 4)).copied();
+        }
+        text[p..]
+            .split_once('\n')
+            .filter(|(first, _)| {
+                first.starts_with("//") || first.trim_end().chars().all(is_word_char)
+            })
+            .map(|(first, _)| p + first.len() + 1)
+    };
+    // Each code start's next code, kept so a run of bare lines is read once.
+    let mut next_code = std::collections::HashMap::new();
     let mut spans = Vec::new();
     let mut at = 0;
     for line in text.split_inclusive('\n') {
@@ -925,22 +943,30 @@ fn blank_bare_macros(mut text: String, tree: &Tree) -> String {
         if word.is_empty() || !line.trim().chars().all(is_word_char) {
             continue;
         }
-        let mut rest = text[at..].trim_start();
-        // Comment lines and further bare words (`END_A` then `BEGIN_B`) are
-        // skipped to reach that code.
-        while let Some((_, after)) = rest.split_once('\n').filter(|(first, _)| {
-            first.starts_with("//") || first.trim_end().chars().all(is_word_char)
-        }) {
-            rest = after.trim_start();
-        }
-        let next = rest.split(|c| !is_word_char(c)).next();
         let bare = tree
             .root_node()
             .descendant_for_byte_range(word.start, word.end)
             .is_some_and(|n| {
                 matches!(n.kind(), "identifier" | "type_identifier") && n.byte_range() == word
             });
-        if bare && next.is_some_and(|w| OPENERS.contains(&w)) {
+        if !bare {
+            continue;
+        }
+        let mut p = code_at(at);
+        let mut walked = Vec::new();
+        let code = loop {
+            if let Some(&c) = next_code.get(&p) {
+                break c;
+            }
+            walked.push(p);
+            match skip(p) {
+                Some(end) => p = code_at(end),
+                None => break p,
+            }
+        };
+        next_code.extend(walked.into_iter().map(|w| (w, code)));
+        let next = text[code..].split(|c| !is_word_char(c)).next();
+        if next.is_some_and(|w| OPENERS.contains(&w)) {
             spans.push(word);
         }
     }
