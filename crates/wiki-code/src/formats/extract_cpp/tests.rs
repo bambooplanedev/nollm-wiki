@@ -1372,3 +1372,46 @@ fn a_gtest_test_is_named_by_its_test_and_owned_by_its_suite() {
         ["TEST", "TEST_F", "TEST_P", "TYPED_TEST", "TYPED_TEST_P"]
     );
 }
+
+/// A bare macro line (no `;`) before a namespace, a linkage block or a type
+/// is no type of what follows: the definitions under it are still items.
+#[test]
+fn a_bare_macro_line_before_a_namespace_or_a_type_hides_no_item() {
+    let src = "SPEED_BEGIN\nnamespace gear {\n\nWARN_OFF\n// Counts teeth.\nstruct Cog { int teeth; };\n\ninline int spin(int n) { return n; }\n\n}  // namespace gear\nSPEED_END\n\nLINK_BEGIN\nextern \"C\" {\nvoid halt(void) {}\n}\n";
+    assert_eq!(
+        item_rows("src/gear.h", src),
+        [
+            "Type Cog | struct Cog | 5-6",
+            "Value teeth | int teeth | 6-6",
+            "Fn spin | inline int spin(int n) | 8-8",
+            "Fn halt | void halt(void) | 15-15",
+        ]
+    );
+}
+
+/// Only a word the grammar read as a name is blanked: a keyword alone on its
+/// line before a type (`typedef` here) stays, or the alias would be lost.
+#[test]
+fn a_keyword_alone_on_a_line_before_a_type_is_not_blanked() {
+    let src = "SPEED_BEGIN\nnamespace gear {\ntypedef\nstruct Cog { int teeth; } Wheel;\n}\n";
+    assert_eq!(
+        item_rows("src/gear.h", src),
+        [
+            "Type Wheel | typedef struct Cog {…} Wheel | 3-4",
+            "Type Cog | struct Cog | 4-4",
+            "Value teeth | int teeth | 4-4",
+        ]
+    );
+}
+
+/// A long run of bare word lines in a file with errors is read once, not
+/// once per line: the scan is linear. In a debug build this takes about half
+/// a second, quadratic about 45 s.
+#[test]
+fn a_long_run_of_bare_word_lines_is_scanned_in_linear_time() {
+    let src = format!("int broken( {{\n{}", "word\n".repeat(20_000));
+    let start = std::time::Instant::now();
+    crate::extract("src/run.h", &src);
+    let took = start.elapsed();
+    assert!(took.as_secs() < 10, "took {took:?}");
+}
