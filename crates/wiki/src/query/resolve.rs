@@ -102,7 +102,7 @@ impl Wiki {
                 // compile has no extractor for was never compiled; its words
                 // name nothing. An extension is letters and digits (`1.2` or
                 // `Store.paint_mix` is no file name). Only an argument with a
-                // `/` is read as a file: a bare `A.b` is as often
+                // path separator is read as a file: a bare `A.b` is as often
                 // `Class.member`, `os.path` or `self.config` as a file name.
                 let norm = norm_path(arg);
                 let ext = wiki_code::support::ext_of(&norm);
@@ -110,7 +110,7 @@ impl Wiki {
                     && ext.chars().all(|c| c.is_ascii_alphanumeric());
                 if by_word
                     && file_ext
-                    && norm.contains('/')
+                    && arg.contains(['/', '\\'])
                     && !crate::formats::Registry::default().handles(&norm)
                 {
                     return format!(
