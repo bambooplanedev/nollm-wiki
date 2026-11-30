@@ -1420,14 +1420,15 @@ fn a_keyword_alone_on_a_line_before_a_type_is_not_blanked() {
 }
 
 /// A long run of bare word lines in a file with errors is read once, not
-/// once per line: the scan is linear. Quadratic, this takes minutes.
+/// once per line: the scan is linear. In a debug build this takes about half
+/// a second, quadratic about 45 s.
 #[test]
 fn a_long_run_of_bare_word_lines_is_scanned_in_linear_time() {
-    let src = format!("int broken( {{\n{}", "word\n".repeat(100_000));
+    let src = format!("int broken( {{\n{}", "word\n".repeat(20_000));
     let start = std::time::Instant::now();
     crate::extract("src/run.h", &src);
     let took = start.elapsed();
-    assert!(took.as_secs() < 30, "took {took:?}");
+    assert!(took.as_secs() < 10, "took {took:?}");
 }
 
 /// Block comments after bare word lines are read once too: one after each
