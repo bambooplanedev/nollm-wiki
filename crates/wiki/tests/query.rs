@@ -3408,6 +3408,11 @@ fn page_on_an_extension_no_page_has_says_it_is_not_compiled() {
         e,
         "\"app/Store.java\": `.java` files are not compiled; read it with your file tool"
     );
+    // A leading `./` or a backslash still makes it a path.
+    for a in ["./Quux.java", ".\\Quux.java", "app\\Quux.java"] {
+        let e = w.resolve(a).unwrap_err();
+        assert!(e.contains("`.java` files are not compiled"), "{a}: {e}");
+    }
     // A bare name without `/` is never called a file type.
     let e = w.resolve("Quux.java").unwrap_err();
     assert!(e.starts_with("unknown page \"Quux.java\""), "{e}");
