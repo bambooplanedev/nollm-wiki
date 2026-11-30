@@ -3408,9 +3408,10 @@ fn page_on_an_extension_no_page_has_says_it_is_not_compiled() {
         e,
         "\"app/Store.java\": `.java` files are not compiled; read it with your file tool"
     );
-    // No path and nothing near: the note still beats an empty answer.
+    // A bare name without `/` is never called a file type.
     let e = w.resolve("Quux.java").unwrap_err();
-    assert!(e.contains("`.java` files are not compiled"), "{e}");
+    assert!(e.starts_with("unknown page \"Quux.java\""), "{e}");
+    assert!(!e.contains("not compiled"), "{e}");
     let e = w.resolve("src/missing/paint.rs").unwrap_err();
     assert!(e.contains("closest: paint_mix"), "{e}");
     let e = w.resolve("other/store.rs").unwrap_err();
@@ -3428,4 +3429,30 @@ fn page_on_an_extension_no_page_has_says_it_is_not_compiled() {
         let e = w.resolve(a).unwrap_err();
         assert!(e.contains("closest: "), "{a}: {e}");
     }
+}
+
+/// A bare dotted name is as often `Class.member`, `os.path` or `self.config`
+/// as a file name: only an argument with a `/` gets the extension answer.
+#[test]
+fn page_on_a_bare_dotted_name_is_never_called_a_file_type() {
+    let (_d, w) = common::compiled_wiki(&[("src/store.rs", "pub struct Store;\n")]);
+    for a in [
+        "os.path",
+        "self.config",
+        "JSON.parse",
+        "Store.InMemory",
+        "ns::Store.InMemory",
+    ] {
+        let e = w.resolve(a).unwrap_err();
+        assert!(e.starts_with("unknown page"), "{a}: {e}");
+        assert!(!e.contains("files are not compiled"), "{a}: {e}");
+    }
+}
+
+/// `Class.member` with no close ids still says where the class is defined.
+#[test]
+fn page_on_class_member_keeps_defined_in() {
+    let (_d, w) = common::compiled_wiki(&[("src/shelf.rs", "pub struct Store;\n")]);
+    let e = w.resolve("Store.InMemory").unwrap_err();
+    assert!(e.contains("defined in: src/shelf.rs:1-1 Store"), "{e}");
 }
