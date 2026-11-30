@@ -864,13 +864,63 @@ pub(crate) fn reparse(parser: &mut Parser, text: &str, tree: &Tree) -> Option<(T
     if !tree.root_node().has_error() {
         return None;
     }
-    let copy = first_branch(text);
+    let copy = blank_bare_macros(first_branch(text), tree);
     // Offsets of the copy's tree index `text` too (plaz reads directives there).
     debug_assert_eq!(copy.len(), text.len());
     parser
         .parse(&copy, None)
         .filter(|t| damage(t.root_node()) < damage(tree.root_node()))
         .map(|t| (t, copy))
+}
+
+/// `text` with each line that is one bare word the grammar read as a name
+/// (a macro such as `BEGIN_DECLS`, which needs no `;`) blanked when the next
+/// code opens a namespace, a linkage block, a template or a type. The grammar
+/// takes the word for a type and swallows what follows: a whole namespace
+/// becomes one function body, and none of its definitions is an item.
+fn blank_bare_macros(mut text: String, tree: &Tree) -> String {
+    const OPENERS: [&str; 7] = [
+        "namespace",
+        "extern",
+        "template",
+        "class",
+        "struct",
+        "union",
+        "enum",
+    ];
+    let is_word_char = |c: char| c == '_' || c.is_ascii_alphanumeric();
+    let mut spans = Vec::new();
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let lead = at + line.len() - line.trim_start().len();
+        let word = lead..lead + line.trim().len();
+        at += line.len();
+        if word.is_empty() || !line.trim().chars().all(is_word_char) {
+            continue;
+        }
+        let mut rest = text[at..].trim_start();
+        // Comment lines and further bare words (`END_A` then `BEGIN_B`) are
+        // skipped to reach that code.
+        while let Some((_, after)) = rest.split_once('\n').filter(|(first, _)| {
+            first.starts_with("//") || first.trim_end().chars().all(is_word_char)
+        }) {
+            rest = after.trim_start();
+        }
+        let next = rest.split(|c| !is_word_char(c)).next();
+        let bare = tree
+            .root_node()
+            .descendant_for_byte_range(word.start, word.end)
+            .is_some_and(|n| {
+                matches!(n.kind(), "identifier" | "type_identifier") && n.byte_range() == word
+            });
+        if bare && next.is_some_and(|w| OPENERS.contains(&w)) {
+            spans.push(word);
+        }
+    }
+    for r in spans {
+        text.replace_range(r.clone(), &" ".repeat(r.len()));
+    }
+    text
 }
 
 /// Lines under the outermost ERROR nodes plus one per MISSING node.

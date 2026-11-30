@@ -1372,3 +1372,19 @@ fn a_gtest_test_is_named_by_its_test_and_owned_by_its_suite() {
         ["TEST", "TEST_F", "TEST_P", "TYPED_TEST", "TYPED_TEST_P"]
     );
 }
+
+/// A bare macro line (no `;`) before a namespace, a linkage block or a type
+/// is no type of what follows: the definitions under it are still items.
+#[test]
+fn a_bare_macro_line_before_a_namespace_or_a_type_hides_no_item() {
+    let src = "SPEED_BEGIN\nnamespace gear {\n\nWARN_OFF\n// Counts teeth.\nstruct Cog { int teeth; };\n\ninline int spin(int n) { return n; }\n\n}  // namespace gear\nSPEED_END\n\nLINK_BEGIN\nextern \"C\" {\nvoid halt(void) {}\n}\n";
+    assert_eq!(
+        item_rows("src/gear.h", src),
+        [
+            "Type Cog | struct Cog | 5-6",
+            "Value teeth | int teeth | 6-6",
+            "Fn spin | inline int spin(int n) | 8-8",
+            "Fn halt | void halt(void) | 15-15",
+        ]
+    );
+}
