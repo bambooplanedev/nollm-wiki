@@ -890,10 +890,14 @@ fn blank_bare_macros(mut text: String, tree: &Tree) -> String {
     ];
     let is_word_char = |c: char| c == '_' || c.is_ascii_alphanumeric();
     let code_at = |p: usize| text.len() - text[p..].trim_start().len();
-    // Comment lines and further bare words (`END_A` then `BEGIN_B`) are
-    // skipped to reach that code: from a code start, where the skipped line
-    // ends.
+    // Where each `*/` ends, so a block comment is found without reading it.
+    let closes: Vec<usize> = text.match_indices("*/").map(|(i, _)| i + 2).collect();
+    // Comments and further bare words (`END_A` then `BEGIN_B`) are skipped
+    // to reach that code: from a code start, where the skipped part ends.
     let skip = |p: usize| {
+        if text[p..].starts_with("/*") {
+            return closes.get(closes.partition_point(|&e| e < p + 4)).copied();
+        }
         text[p..]
             .split_once('\n')
             .filter(|(first, _)| {

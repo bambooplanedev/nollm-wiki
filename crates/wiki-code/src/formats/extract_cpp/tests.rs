@@ -1389,6 +1389,21 @@ fn a_bare_macro_line_before_a_namespace_or_a_type_hides_no_item() {
     );
 }
 
+/// A block comment, on one line or several, between the bare macro line and
+/// the namespace or type it precedes is skipped like a `//` line.
+#[test]
+fn a_block_comment_after_a_bare_macro_line_hides_no_item() {
+    let src = "SPEED_BEGIN\n/* Gear parts,\n   all of them. */\nnamespace gear {\ninline int spin(int n) { return n; }\n}\nSPEED_END\n\nWARN_OFF\n/* A wheel. */\nstruct Cog { int teeth; };\n";
+    assert_eq!(
+        item_rows("src/gear.h", src),
+        [
+            "Fn spin | inline int spin(int n) | 5-5",
+            "Type Cog | struct Cog | 10-11",
+            "Value teeth | int teeth | 11-11",
+        ]
+    );
+}
+
 /// Only a word the grammar read as a name is blanked: a keyword alone on its
 /// line before a type (`typedef` here) stays, or the alias would be lost.
 #[test]
@@ -1410,6 +1425,23 @@ fn a_keyword_alone_on_a_line_before_a_type_is_not_blanked() {
 #[test]
 fn a_long_run_of_bare_word_lines_is_scanned_in_linear_time() {
     let src = format!("int broken( {{\n{}", "word\n".repeat(20_000));
+    let start = std::time::Instant::now();
+    crate::extract("src/run.h", &src);
+    let took = start.elapsed();
+    assert!(took.as_secs() < 10, "took {took:?}");
+}
+
+/// Block comments after bare word lines are read once too: one after each
+/// bare line, and a long unclosed one after a run of them. In a debug build
+/// this takes about 1.5 s, quadratic about 28 s.
+#[test]
+fn block_comments_after_bare_word_lines_are_scanned_in_linear_time() {
+    let src = format!(
+        "int broken( {{\n{}{}/*{}",
+        "word\n/* note */\n".repeat(10_000),
+        "word\n".repeat(2_000),
+        "comment text\n".repeat(20_000)
+    );
     let start = std::time::Instant::now();
     crate::extract("src/run.h", &src);
     let took = start.elapsed();
