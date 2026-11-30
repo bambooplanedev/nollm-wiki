@@ -901,6 +901,10 @@ pub(crate) fn reparse(parser: &mut Parser, text: &str, tree: &Tree) -> Option<(T
         return None;
     }
     let copy = blank_bare_macros(first_branch(text), tree);
+    // Nothing blanked: the same tree again, never less damaged.
+    if copy == text {
+        return None;
+    }
     // Offsets of the copy's tree index `text` too (plaz reads directives there).
     debug_assert_eq!(copy.len(), text.len());
     parser
