@@ -450,7 +450,7 @@ fn search_under_a_language_kind_does_not_deny_a_definition_in_another() {
         let kind = KindFilter::parse(k);
         let t = text(&w, "paint_mix", kind.as_ref());
         assert!(
-            t.starts_with("paint_mix: defined outside the kind searched; search without kind\n"),
+            t.starts_with("paint_mix: not in the kind searched; search without kind\n"),
             "{k}: {t}"
         );
         assert!(
@@ -465,4 +465,57 @@ fn search_under_a_language_kind_does_not_deny_a_definition_in_another() {
         let t = text(&w, "zq_xv", kind.as_ref());
         assert!(t.starts_with("no indexed definition of zq_xv"), "{k}: {t}");
     }
+}
+
+/// Ranked pages shown for names the kind searched does not define are labelled
+/// word matches, whether the names are defined elsewhere or nowhere.
+#[test]
+fn pages_for_names_outside_the_kind_are_labelled_word_matches() {
+    let (_d, w) = common::compiled_wiki(&[
+        ("src/paint.rs", "pub fn paint_mix() {}\n"),
+        (
+            "src/shade.py",
+            "def shade():\n    pass\n# paint_mix is not here\n\ndef mix_here():\n    pass\n",
+        ),
+        (
+            "docs/guide.md",
+            "# Guide\n\nCall paint_mix to mix paints.\n",
+        ),
+        ("docs/getting_started.md", "# Intro\n\nHello.\n"),
+    ]);
+    let py = KindFilter::parse("code:python");
+    let docs = KindFilter::parse("docs");
+    let t = text(&w, "paint_mix", py.as_ref());
+    assert!(
+        t.starts_with(
+            "paint_mix: not in the kind searched; search without kind\nthe pages below match its words\n"
+        ),
+        "{t}"
+    );
+    assert!(t.contains("src/shade.py"), "{t}");
+    let first = &json(&w, "paint_mix", py.as_ref())[0];
+    assert_eq!(first["pages_match_words"], true, "{first}");
+    // Defined nowhere beside it: both are words, no definition.
+    let t = text(&w, "paint_mix zq_xv", docs.as_ref());
+    assert!(
+        t.contains("no indexed definition of zq_xv; the pages below match their words\n"),
+        "{t}"
+    );
+    // A name defined here, one elsewhere, one nowhere.
+    let q = "mix_here paint_mix zq_xv";
+    let t = text(&w, q, py.as_ref());
+    assert!(t.contains("paint_mix: not in the kind searched"), "{t}");
+    assert!(t.contains("no indexed definition of zq_xv\n"), "{t}");
+    assert!(t.contains("src/shade.py:5-6  mix_here"), "{t}");
+    assert!(!t.contains("pages below match"), "{t}");
+    let first = &json(&w, q, py.as_ref())[0];
+    assert_eq!(first["elsewhere"], serde_json::json!(["paint_mix"]));
+    assert_eq!(first["no_symbol"], serde_json::json!(["zq_xv"]));
+    // A page's file stem is no definition: the line must not claim one.
+    let t = text(&w, "getting_started", KindFilter::parse("code").as_ref());
+    assert!(
+        t.starts_with("getting_started: not in the kind searched"),
+        "{t}"
+    );
+    assert!(!t.contains("defined"), "{t}");
 }
