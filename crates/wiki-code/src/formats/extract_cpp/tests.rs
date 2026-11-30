@@ -1397,3 +1397,45 @@ fn a_deep_expression_in_a_broken_file_does_not_overflow_the_stack() {
     let src = format!("int total = {sum};\nint broken( {{\n");
     assert!(item_rows("src/sum.cpp", &src).contains(&"Value total | int total | 1-1".to_string()));
 }
+
+/// A bare macro after the parameters (`noexcept` spelled as a macro) is no
+/// declarator, even with another macro or a `virtual` before the return type,
+/// where the grammar takes it for one: the function is still an item, its
+/// signature stops at the macro, and no value is named after the macro.
+#[test]
+fn a_bare_macro_after_the_parameters_hides_no_function() {
+    let src = "HOT int spin(int n) NO_THROW { return n; }\nHOT int stop(int n) NO_THROW SLOW {}\n\nstruct Cog {\n  virtual int teeth() NO_THROW { return 8; }\n  HOT void turn(int n) NO_THROW;\n  int size;\n};\n\nHOT int Cog::turns(int n) const NO_THROW { return n; }\nHOT void halt(void) NO_THROW;\n";
+    assert_eq!(
+        item_rows("src/gear.h", src),
+        [
+            "Fn spin | HOT int spin(int n) | 1-1",
+            "Fn stop | HOT int stop(int n) NO_THROW | 2-2",
+            "Type Cog | struct Cog | 4-8",
+            "Method teeth | virtual int teeth() | 5-5",
+            "Method turn | HOT void turn(int n) | 6-6",
+            "Value size | int size | 7-7",
+            "Method turns | HOT int Cog::turns(int n) const | 10-10",
+            "Fn halt | HOT void halt(void) | 11-11",
+        ]
+    );
+    let items = crate::extract("src/gear.h", src).items;
+    let turn = items.iter().find(|i| i.name == "turn").unwrap();
+    assert_eq!(turn.arity.map(|a| a.max), Some(Some(1)), "{:?}", turn.arity);
+}
+
+/// A macro with arguments after the parameters reads as a second function
+/// declarator, which a macro before the name can be too: that item is left
+/// as the grammar reads it, named after the macro.
+#[test]
+fn a_macro_with_arguments_after_the_parameters_keeps_its_item() {
+    assert_eq!(
+        item_rows(
+            "src/gear.h",
+            "struct Cog {\n  void halt() GUARDED(mu);\n};\n"
+        ),
+        [
+            "Type Cog | struct Cog | 1-3",
+            "Method GUARDED | void halt() GUARDED(mu) | 2-2",
+        ]
+    );
+}

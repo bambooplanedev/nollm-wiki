@@ -913,6 +913,13 @@ fn code_item<'t>(
     shape: &Shape,
 ) -> Option<(usize, CodeItem, Node<'t>)> {
     let name = name?;
+    // The macro a function's hidden declarator sits before is no value.
+    if (spec.lang_name == "cpp")
+        && super::extract_cpp::hidden_declarator(def)
+            .is_some_and(|f| !f.byte_range().contains(&name.start_byte()))
+    {
+        return None;
+    }
     // `V [[deprecated]] = 4` and `V __attribute__((deprecated)) = 4` can
     // parse as an error holding `V [[` (`V __attribute__((`) before the value
     // `deprecated]] = 4`: the value is that `V`, and reads from there. Any

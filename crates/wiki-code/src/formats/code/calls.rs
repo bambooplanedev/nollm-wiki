@@ -560,7 +560,8 @@ pub(super) fn arity_of(def: Node, lang: &str, method: bool, text: &str) -> Optio
 /// any pointer or reference declarator wrapping it. A definition's is the
 /// one naming the function, not that of a function pointer it returns.
 fn cpp_parameters(def: Node) -> Option<Node> {
-    let mut d = def.child_by_field_name("declarator")?;
+    let hidden = crate::formats::extract_cpp::hidden_declarator(def);
+    let mut d = hidden.or(def.child_by_field_name("declarator"))?;
     if def.kind() == "function_definition" {
         d = crate::formats::extract_cpp::naming_declarator(d).unwrap_or(d);
     }
@@ -597,9 +598,11 @@ pub(crate) fn is_function(def: Node) -> bool {
         | "generator_function_declaration"
         | "method_definition"
         | "method_declaration" => true,
-        "field_declaration" | "declaration" => def
-            .child_by_field_name("declarator")
-            .is_some_and(crate::formats::extract_cpp::is_function_declarator),
+        "field_declaration" | "declaration" => {
+            (def.child_by_field_name("declarator"))
+                .is_some_and(crate::formats::extract_cpp::is_function_declarator)
+                || crate::formats::extract_cpp::hidden_declarator(def).is_some()
+        }
         "variable_declarator" => def
             .child_by_field_name("value")
             .is_some_and(|v| matches!(v.kind(), "arrow_function" | "function_expression")),
