@@ -437,8 +437,14 @@ fn the_missing_line_says_where_a_shown_page_holds_the_name() {
 fn search_under_a_language_kind_does_not_deny_a_definition_in_another() {
     let (_d, w) = common::compiled_wiki(&[
         ("src/paint.rs", "pub fn paint_mix() {}\n"),
-        ("src/shade.py", "def shade():\n    pass\n"),
-        ("docs/guide.md", "# Guide\n\nMix paints.\n"),
+        (
+            "src/shade.py",
+            "def shade():\n    pass\n# paint_mix is not here\n",
+        ),
+        (
+            "docs/guide.md",
+            "# Guide\n\nCall paint_mix to mix paints.\n",
+        ),
     ]);
     for k in ["code:python", "docs"] {
         let kind = KindFilter::parse(k);
@@ -452,10 +458,9 @@ fn search_under_a_language_kind_does_not_deny_a_definition_in_another() {
             "{k}: {t}"
         );
         let first = json(&w, "paint_mix", kind.as_ref()).into_iter().next();
-        if let Some(first) = first {
-            assert!(first.get("no_symbol").is_none(), "{k}: {first}");
-            assert_eq!(first["elsewhere"], serde_json::json!(["paint_mix"]));
-        }
+        let first = first.unwrap_or_else(|| panic!("{k}: no first hit"));
+        assert!(first.get("no_symbol").is_none(), "{k}: {first}");
+        assert_eq!(first["elsewhere"], serde_json::json!(["paint_mix"]), "{k}");
         // A name defined nowhere keeps the line.
         let t = text(&w, "zq_xv", kind.as_ref());
         assert!(t.starts_with("no indexed definition of zq_xv"), "{k}: {t}");
