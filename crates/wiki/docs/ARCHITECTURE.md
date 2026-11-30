@@ -771,6 +771,13 @@ matching:
   (`Wiki::definitions_in`: `lift_names` under that kind, so the same cap and
   marker) and, under `code`, no ranked pages for them, the other names
   being answered as a query of their own, so one call gives the definition.
+  A `not_found` name left over under any kind filter that `not_found` with
+  no kind does not list (a `code:<lang>` or `docs` search for a name another
+  language defines, or a page's file stem) is `elsewhere`: `<name>: not in
+  the kind searched; search without kind` replaces `no indexed definition
+  of`, followed by `the pages below match its words` when the hits are the
+  ranked pages (`ranked` counts these names); the JSON first hit adds
+  `elsewhere`, and `pages_match_words` marks the first ranked page.
   Under `tests` the whole query still ranks the test pages, which follow
   under `the test pages below match its words`: the tests that mention a
   code name are what a `tests` search for it is after (on one tree, 129 of
@@ -784,7 +791,7 @@ matching:
   definitions, the other missing names, whether the hits are the ranked
   pages, the hits, the pointer); the JSON array keeps its fields and order
   and adds `more` to a capped symbol and `no_symbol`, `tests_only` or
-  `code_only`, `unindexed`, `tests_also_match` to its first hit. A file past
+  `code_only`, `elsewhere`, `unindexed`, `tests_also_match` to its first hit. A file past
   `wiki_code::MEMBERS_PER_FILE` (2,000) C/C++ data members keeps none of
   them as items, and one past 2,000 enum values none of those (counted
   apart, so either set stays when only the other is past), and records the

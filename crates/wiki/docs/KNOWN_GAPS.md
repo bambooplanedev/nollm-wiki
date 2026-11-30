@@ -201,9 +201,9 @@ per question is noise-level: treat single results as anecdotes.
   any namespace prefix is accepted then; `ns::f` does not find a free `f`.
   A one-letter shell global (`I`) is not found and gets no `no indexed definition of` line: a one-letter word is not identifier-shaped.
   A name the other side of the test split defines is not called missing
-  (`code` points to `tests` and `tests` to `code`, with the definitions), but
-  `code:<lang>` and `docs` searches still answer `no indexed definition of` for a name
-  defined only in another language or kind.
+  (`code` points to `tests` and `tests` to `code`, with the definitions); under any
+  other kind filter a name held elsewhere gets `not in the kind searched;
+  search without kind` and, with ranked pages, `the pages below match its words`, without its definitions.
   A gtest test is found as `Suite::Name` only in the five plain macro forms
   over two bare names; a test from another framework's macro, a macro
   wrapping `TEST`, or a parameterized instance name (`Inst/Suite.Name/0`)
@@ -223,7 +223,7 @@ per question is noise-level: treat single results as anecdotes.
   A name with more than 3 definitions shows 3, one per page first, and a
   `+N more named …` line that counts the rest but does not list them.
   `--format json` stays an array of hits, so the answer-level fields
-  (`no_symbol`, `tests_only`, `code_only`, `tests_also_match`) ride on its first hit and
+  (`no_symbol`, `tests_only`, `code_only`, `elsewhere`, `tests_also_match`) ride on its first hit and
   an answer with no hit (`[]`) loses them. On the 2026-11-11 bench replay
   of 137 definition greps, one search with all names found 344 of 371
   defined names (113 before exact names, 329 before nested Python functions);

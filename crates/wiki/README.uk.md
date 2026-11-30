@@ -686,7 +686,10 @@ adds one.
 першим рядок `<name>: in test pages only; use kind "tests"`, а за ним самі ці тестові визначення
 (рядки, які дав би `tests`) без ранжованих сторінок для неї; з `tests` назва, яку визначає лише
 не тестовий код, отримує `<name>: in code pages only; use kind "code"` і свої визначення в коді, а далі,
-на відміну від `code`, тестові сторінки, що ранжуються для неї, під рядком `the test pages below match its words`. Відповідь для решти назв іде далі,
+на відміну від `code`, тестові сторінки, що ранжуються для неї, під рядком `the test pages below match its words`.
+З будь-яким фільтром виду назва, яку фільтр ховає, але має інша сторінка (пошук `code:python` чи `docs` за функцією Rust,
+або за назвою файлу сторінки), отримує `<name>: not in the kind searched; search without kind`, а не `no indexed definition of`;
+коли далі йдуть ранжовані сторінки, рядок `the pages below match its words` каже, що вони збігаються зі словами, а не з назвою. Відповідь для решти назв іде далі,
 наче лише вони були в запиті. Тест gtest (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`,
 `TYPED_TEST_P`) — елемент `Suite::Name`: його знаходять `Name`, `Suite::Name` і `Suite.Name` (у пошуку
 коду будь-яке слово `A.B`, що як `A::B` називає елемент, читається так і повторюється у відповіді як
@@ -711,8 +714,8 @@ Python-функція, визначена в тілі іншої функції,
 `{path, start_line, end_line, name, signature, doc}`; нотатка памʼяті додає `memory`, `origin` і,
 коли застосовно, `author`, `mine`, `edited`, `superseded_by`. Відповідь JSON та сама, що й рядкова:
 визначення назви, яку визначає лише інший вид сторінок, ідуть першими, символ понад обмеження на назву
-додає `more: {count, pages, owned}` (рядок `+N more`), а перший збіг додає `no_symbol` і `tests_only`
-чи `code_only` (списки назв), `unindexed` і `occurs_in` (`[{name, path}]`) та `tests_also_match: true`, коли рядкова відповідь
+додає `more: {count, pages, owned}` (рядок `+N more`), а перший збіг додає `no_symbol` і `tests_only`,
+`code_only` чи `elsewhere` (списки назв), `unindexed` і `occurs_in` (`[{name, path}]`) та `tests_also_match: true`, коли рядкова відповідь
 має ці рядки; перша тестова сторінка після визначень у коді з рядка `tests` додає `pages_match_words: true`
 (рядок `the test pages below match its words`). Відповідь без збігів —
 це `[]`, і жодного з них вона не несе.

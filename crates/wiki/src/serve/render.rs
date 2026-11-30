@@ -244,6 +244,8 @@ struct Answer {
     other_hits: Vec<Hit>,
     /// The other names no item defines (`Wiki::not_found`).
     missing: Vec<String>,
+    /// Names the kind filter hides that another kind defines.
+    elsewhere: Vec<String>,
     /// Of `missing`, those a shown page holds as a word, with its path
     /// (`Wiki::occurs_in`).
     occurs: Vec<(String, String)>,
@@ -305,6 +307,10 @@ fn answer(
         .into_iter()
         .filter(|n| !other_only.contains(n))
         .collect();
+    // Under a kind filter, a name some other page defines is not undefined.
+    let (elsewhere, missing): (Vec<String>, Vec<String>) = missing
+        .into_iter()
+        .partition(|n| kind.is_some() && w.not_found(n, None, tag).is_empty());
     let (names, _) = Wiki::query_names(q);
     let names = names.into_iter().map(str::to_string).collect::<Vec<_>>();
     let rest: Vec<String> = names
@@ -331,9 +337,10 @@ fn answer(
         w.search_answer(q, kind, tag, limit)
     };
     let kept = if keep { other_only.len() } else { 0 };
-    let ranked = !missing.is_empty() || kept > 0;
-    let ranked = ranked && missing.len() + kept == name_count;
+    let ranked = !missing.is_empty() || kept > 0 || !elsewhere.is_empty();
+    let ranked = ranked && missing.len() + kept + elsewhere.len() == name_count;
     let missing = as_typed(missing);
+    let elsewhere = as_typed(elsewhere);
     let shown: Vec<&Hit> = other_hits.iter().chain(&hits).collect();
     let occurs = w.occurs_in(&missing, &shown);
     Answer {
@@ -344,6 +351,7 @@ fn answer(
         other,
         other_hits,
         missing,
+        elsewhere,
         occurs,
         ranked,
         hits,
@@ -352,7 +360,8 @@ fn answer(
 
 /// The default line answer to a `search`: for a query of names alone, a
 /// line sending names only the other kind defines to that kind (`code` to
-/// `tests`, `tests` to `code`), with their definitions there, then a line naming the names no item defines, saying the
+/// `tests`, `tests` to `code`), with their definitions there, then a line for names the kind
+/// filter hides that another page holds (`elsewhere`), then a line naming the names no item defines, saying the
 /// pages below match their words when they are the ranked pages; then
 /// `search_lines` of the hits, and a last line when a test page ranked
 /// first under `code`.
@@ -393,6 +402,20 @@ pub fn search_text(
             out += &format!("the {pages} pages below match {whose} words\n");
         }
     }
+    if !a.elsewhere.is_empty() {
+        out += &format!(
+            "{}: not in the kind searched; search without kind\n",
+            a.elsewhere.join(", ")
+        );
+        if a.missing.is_empty() && a.other_only.is_empty() && a.ranked && !a.hits.is_empty() {
+            let whose = if a.elsewhere.len() == 1 {
+                "its"
+            } else {
+                "their"
+            };
+            out += &format!("the pages below match {whose} words\n");
+        }
+    }
     if !a.missing.is_empty() {
         let names: Vec<String> = a
             .missing
@@ -403,7 +426,10 @@ pub fn search_text(
             })
             .collect();
         let names = names.join(", ");
-        out += &match (a.hits.is_empty() || !a.ranked, a.missing.len() + a.kept) {
+        out += &match (
+            a.hits.is_empty() || !a.ranked,
+            a.missing.len() + a.kept + a.elsewhere.len(),
+        ) {
             (true, _) => format!("no indexed definition of {names}\n"),
             (false, 1) => {
                 format!("no indexed definition of {names}; the pages below match its words\n")
@@ -413,7 +439,9 @@ pub fn search_text(
             }
         };
     }
-    if !a.hits.is_empty() || (a.missing.is_empty() && a.other_only.is_empty()) {
+    if !a.hits.is_empty()
+        || (a.missing.is_empty() && a.elsewhere.is_empty() && a.other_only.is_empty())
+    {
         out += &search_lines(&a.hits);
     }
     if a.tests_cut {
@@ -425,7 +453,7 @@ pub fn search_text(
 /// `search_text`'s answer as `search_json`: the other kind's definitions,
 /// then the hits, the first ranked test page after them marked
 /// `pages_match_words: true`. The first hit adds `no_symbol` and
-/// `tests_only` or `code_only` (name lists) and
+/// `tests_only`, `code_only` or `elsewhere` (name lists) and
 /// `tests_also_match: true` when the line answer has those lines; an answer
 /// with no hit has nowhere to put them.
 pub fn search_json_text(
@@ -437,8 +465,9 @@ pub fn search_json_text(
 ) -> String {
     let a = answer(w, q, kind, tag, limit);
     // The line answer's `the test (code) pages below match its words`.
-    let marked = (!a.other_only.is_empty() && a.missing.is_empty() && a.ranked)
-        .then_some(a.other_hits.len());
+    let marked =
+        ((!a.other_only.is_empty() || !a.elsewhere.is_empty()) && a.missing.is_empty() && a.ranked)
+            .then_some(a.other_hits.len());
     let mut hits = hit_values(a.other_hits.into_iter().chain(a.hits).collect());
     if let Some(h) = marked.and_then(|n| hits.get_mut(n)) {
         h["pages_match_words"] = true.into();
@@ -454,6 +483,9 @@ pub fn search_json_text(
         }
         if !a.missing.is_empty() {
             first["no_symbol"] = a.missing.into();
+        }
+        if !a.elsewhere.is_empty() {
+            first["elsewhere"] = a.elsewhere.into();
         }
         if !a.occurs.is_empty() {
             let o: Vec<_> = a
