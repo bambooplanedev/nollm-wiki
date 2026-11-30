@@ -672,7 +672,8 @@ defined only on test pages, or the module name of a test file only, gets
 defines gets `<name>: in code pages only; use kind "code"` and its code definitions, then, unlike
 `code`, the test pages that rank for it under `the test pages below match its words`.
 Under any kind filter, a name the filter hides but another page defines (a `code:python` or `docs` search for a Rust function)
-gets `<name>: defined outside the kind searched; search without kind`, never `no indexed definition of`.
+(or a page's file stem) gets `<name>: not in the kind searched; search without kind`, never `no indexed definition of`; when
+the ranked pages follow, `the pages below match its words` says they match the words, not the name.
 The answer for the other names comes after it, as if they were the whole query. A gtest test
 (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`, `TYPED_TEST_P`) is the item `Suite::Name`: `Name`,
 `Suite::Name` and `Suite.Name` find it (in a code search, any word `A.B` that names an item as `A::B`
