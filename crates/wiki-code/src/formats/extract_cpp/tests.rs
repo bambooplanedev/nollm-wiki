@@ -1432,17 +1432,18 @@ fn a_long_run_of_bare_word_lines_is_scanned_in_linear_time() {
 }
 
 /// Block comments after bare word lines are read once too: one after each
-/// bare line, and a long unclosed one after a run of them.
+/// bare line, and a long unclosed one after a run of them. In a debug build
+/// this takes about 1.5 s, quadratic about 28 s.
 #[test]
 fn block_comments_after_bare_word_lines_are_scanned_in_linear_time() {
     let src = format!(
         "int broken( {{\n{}{}/*{}",
-        "word\n/* note */\n".repeat(50_000),
-        "word\n".repeat(10_000),
-        "comment text\n".repeat(100_000)
+        "word\n/* note */\n".repeat(10_000),
+        "word\n".repeat(2_000),
+        "comment text\n".repeat(20_000)
     );
     let start = std::time::Instant::now();
     crate::extract("src/run.h", &src);
     let took = start.elapsed();
-    assert!(took.as_secs() < 30, "took {took:?}");
+    assert!(took.as_secs() < 10, "took {took:?}");
 }
