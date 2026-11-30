@@ -576,12 +576,21 @@ pub(crate) fn cpp_shape(def: Node) -> Shape {
 /// The function declarator a macro after the parameters hides: in `HOT int
 /// spin(int n) NO_THROW`, the grammar takes the trailing word for `def`'s
 /// declarator and holds the real one in the ERROR right before it. A lone
-/// name after a parameter list is never a declarator.
+/// name after a parameter list is never a declarator. Without a body, a list
+/// the grammar cannot read (`ALIGNED(8)` before a member's name) is a macro's
+/// arguments.
 pub(crate) fn hidden_declarator(def: Node) -> Option<Node> {
     let d = (def.child_by_field_name("declarator"))
         .filter(|d| matches!(d.kind(), "identifier" | "field_identifier"))?;
     let error = d.prev_sibling()?;
-    (error.named_children(&mut error.walk())).find(|c| c.kind() == "function_declarator")
+    (error.named_children(&mut error.walk()))
+        .find(|c| c.kind() == "function_declarator")
+        .filter(|f| {
+            def.kind() == "function_definition"
+                || !f
+                    .child_by_field_name("parameters")
+                    .is_some_and(|p| p.has_error())
+        })
 }
 
 /// True when `d` declares a FUNCTION: a `function_declarator`, a conversion

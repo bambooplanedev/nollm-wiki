@@ -1498,3 +1498,28 @@ fn block_comments_after_bare_word_lines_are_scanned_in_linear_time() {
     let took = start.elapsed();
     assert!(took.as_secs() < 10, "took {took:?}");
 }
+
+/// A macro with a literal argument before a data member's name
+/// (`ALIGNED(8)`) holds no parameter list: the member is no method.
+#[test]
+fn a_macro_with_a_literal_argument_before_a_member_hides_no_member() {
+    assert_eq!(
+        item_rows(
+            "src/cell.h",
+            "struct Cell {\n  PACKED int ALIGNED(8) slot;\n  int spare;\n};\n"
+        ),
+        [
+            "Type Cell | struct Cell | 1-4",
+            "Value slot | PACKED int ALIGNED(8) slot | 2-2",
+            "Value spare | int spare | 3-3",
+        ]
+    );
+    // A body makes it a function, whatever its parameters hold.
+    assert_eq!(
+        item_rows(
+            "src/cell.h",
+            "HOT void pump(REG u8 & n) NO_THROW { n = 0; }\n"
+        ),
+        ["Fn pump | HOT void pump(REG u8 & n) | 1-1"]
+    );
+}
