@@ -1388,3 +1388,18 @@ fn a_bare_macro_line_before_a_namespace_or_a_type_hides_no_item() {
         ]
     );
 }
+
+/// A block comment, on one line or several, between the bare macro line and
+/// the namespace or type it precedes is skipped like a `//` line.
+#[test]
+fn a_block_comment_after_a_bare_macro_line_hides_no_item() {
+    let src = "SPEED_BEGIN\n/* Gear parts,\n   all of them. */\nnamespace gear {\ninline int spin(int n) { return n; }\n}\nSPEED_END\n\nWARN_OFF\n/* A wheel. */\nstruct Cog { int teeth; };\n";
+    assert_eq!(
+        item_rows("src/gear.h", src),
+        [
+            "Fn spin | inline int spin(int n) | 5-5",
+            "Type Cog | struct Cog | 10-11",
+            "Value teeth | int teeth | 11-11",
+        ]
+    );
+}

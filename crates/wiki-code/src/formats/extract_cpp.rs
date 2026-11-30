@@ -899,11 +899,16 @@ fn blank_bare_macros(mut text: String, tree: &Tree) -> String {
             continue;
         }
         let mut rest = text[at..].trim_start();
-        // Comment lines and further bare words (`END_A` then `BEGIN_B`) are
+        // Comments and further bare words (`END_A` then `BEGIN_B`) are
         // skipped to reach that code.
-        while let Some((_, after)) = rest.split_once('\n').filter(|(first, _)| {
-            first.starts_with("//") || first.trim_end().chars().all(is_word_char)
-        }) {
+        while let Some((_, after)) = (rest.strip_prefix("/*"))
+            .and_then(|r| r.split_once("*/"))
+            .or_else(|| {
+                rest.split_once('\n').filter(|(first, _)| {
+                    first.starts_with("//") || first.trim_end().chars().all(is_word_char)
+                })
+            })
+        {
             rest = after.trim_start();
         }
         let next = rest.split(|c| !is_word_char(c)).next();
