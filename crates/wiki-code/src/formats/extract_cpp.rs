@@ -115,6 +115,19 @@ const QUERY: &str = r"
 (declaration declarator: (function_declarator
   declarator: [(identifier) (field_identifier) (destructor_name) (operator_name) (template_function)] @name)) @def
 
+(function_definition (ERROR (function_declarator
+  declarator: [(identifier) (field_identifier) (destructor_name) (operator_name) (template_function)] @name))
+  declarator: [(identifier) (field_identifier)]) @def
+(field_declaration (ERROR (function_declarator
+  declarator: [(identifier) (field_identifier) (destructor_name) (operator_name) (template_function)] @name))
+  declarator: [(identifier) (field_identifier)]) @def
+(declaration (ERROR (function_declarator
+  declarator: [(identifier) (field_identifier) (destructor_name) (operator_name) (template_function)] @name))
+  declarator: [(identifier) (field_identifier)]) @def
+(function_definition (ERROR (function_declarator declarator:
+  (qualified_identifier name: [(identifier) (destructor_name) (operator_name) (template_function)] @name)))
+  declarator: [(identifier) (field_identifier)]) @def
+
 (function_definition declarator: (function_declarator declarator: [
     (qualified_identifier name: [(identifier) (destructor_name) (operator_name) (template_function)] @name)
     (qualified_identifier name: (qualified_identifier name: [(identifier) (destructor_name) (operator_name) (template_function)] @name))])) @def
@@ -411,7 +424,7 @@ fn cpp_placement(def: Node, text: &str) -> Placement {
 ///     arguments from an owner for exactly this reason; C++ does not yet, so
 ///     the two forms of a template method do not index alike.
 fn qualified_owner(def: Node, text: &str) -> Option<String> {
-    let mut declarator = def.child_by_field_name("declarator")?;
+    let mut declarator = hidden_declarator(def).or(def.child_by_field_name("declarator"))?;
     if def.kind() == "function_definition"
         && matches!(
             declarator.kind(),
@@ -509,7 +522,7 @@ pub(crate) fn gtest_names<'a>(def: Node, text: &'a str) -> Option<(&'a str, &'a 
 /// renders whole: each name's item shares the one node, and a cut at the
 /// first `=` would give `b` the signature `int a = 1`.
 pub(crate) fn cpp_shape(def: Node) -> Shape {
-    let declarator = def.child_by_field_name("declarator");
+    let declarator = hidden_declarator(def).or(def.child_by_field_name("declarator"));
     // Only a declaration of data alone: a function it also declares (a
     // constructor an `#if` split parses so) keeps the default shape, and
     // with it the signature it had before members were items.
@@ -549,13 +562,35 @@ pub(crate) fn cpp_shape(def: Node) -> Shape {
         def.children(&mut def.walk())
             .find(|c| c.is_error() && c.start_byte() >= d.end_byte())
     });
+    // A macro read as the declarator ends the signature as such an error does.
+    let macro_declarator = hidden_declarator(def).and(def.child_by_field_name("declarator"));
     Shape {
-        cut: [cut, error_after_declarator]
+        cut: [cut, error_after_declarator, macro_declarator]
             .into_iter()
             .flatten()
             .min_by_key(Node::start_byte),
         ..default_shape(def)
     }
+}
+
+/// The function declarator a macro after the parameters hides: in `HOT int
+/// spin(int n) NO_THROW`, the grammar takes the trailing word for `def`'s
+/// declarator and holds the real one in the ERROR right before it. A lone
+/// name after a parameter list is never a declarator. Without a body, a list
+/// the grammar cannot read (`ALIGNED(8)` before a member's name) is a macro's
+/// arguments.
+pub(crate) fn hidden_declarator(def: Node) -> Option<Node> {
+    let d = (def.child_by_field_name("declarator"))
+        .filter(|d| matches!(d.kind(), "identifier" | "field_identifier"))?;
+    let error = d.prev_sibling()?;
+    (error.named_children(&mut error.walk()))
+        .find(|c| c.kind() == "function_declarator")
+        .filter(|f| {
+            def.kind() == "function_definition"
+                || !f
+                    .child_by_field_name("parameters")
+                    .is_some_and(|p| p.has_error())
+        })
 }
 
 /// True when `d` declares a FUNCTION: a `function_declarator`, a conversion
@@ -670,6 +705,7 @@ pub(crate) fn declared_name(d: Node) -> Option<Node> {
 /// function pointer (`int (*open_fn)(const char*)`) being data.
 pub(crate) fn is_data_member(def: Node) -> bool {
     def.kind() == "field_declaration"
+        && hidden_declarator(def).is_none()
         && def
             .child_by_field_name("declarator")
             .is_none_or(is_data_declarator)
@@ -949,12 +985,19 @@ fn blank_bare_macros(mut text: String, tree: &Tree) -> String {
     text
 }
 
-/// Lines under the outermost ERROR nodes plus one per MISSING node.
+/// Lines under the outermost ERROR nodes plus one per MISSING node. A stack,
+/// not recursion: a generated expression nests deeper than the thread's stack.
 fn damage(n: Node) -> usize {
-    if n.is_error() {
-        return n.end_position().row - n.start_position().row + 1;
+    let (mut lines, mut todo) = (0, vec![n]);
+    while let Some(n) = todo.pop() {
+        if n.is_error() {
+            lines += n.end_position().row - n.start_position().row + 1;
+        } else {
+            lines += usize::from(n.is_missing());
+            todo.extend(n.children(&mut n.walk()));
+        }
     }
-    usize::from(n.is_missing()) + n.children(&mut n.walk()).map(damage).sum::<usize>()
+    lines
 }
 
 /// `text` as the preprocessor's first branch, like ctags: conditional
