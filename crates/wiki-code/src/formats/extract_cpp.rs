@@ -859,8 +859,7 @@ pub(crate) fn params_of(def: Node, name: &str, src: &str) -> Option<String> {
 /// has the same length and newlines, so its nodes index `text` too, but a
 /// node can span bytes the copy blanked: text read through such a node (a
 /// signature) must come from the copy, or a skipped `#else` branch reads back
-/// in whole. Either text, the copy or `text`, then has its trailing macros
-/// blanked when that is no more damaged.
+/// in whole.
 pub(crate) fn reparse(parser: &mut Parser, text: &str, tree: &Tree) -> Option<(Tree, String)> {
     if !tree.root_node().has_error() {
         return None;
@@ -868,22 +867,10 @@ pub(crate) fn reparse(parser: &mut Parser, text: &str, tree: &Tree) -> Option<(T
     let copy = blank_bare_macros(first_branch(text), tree);
     // Offsets of the copy's tree index `text` too (plaz reads directives there).
     debug_assert_eq!(copy.len(), text.len());
-    let branch = parser
+    parser
         .parse(&copy, None)
         .filter(|t| damage(t.root_node()) < damage(tree.root_node()))
-        .map(|t| (t, copy));
-    // Only lone names are blanked, so as damaged is better: a freed function
-    // keeps an ERROR on its line (a macro before its return type, as alone).
-    let (t, s) = branch
-        .as_ref()
-        .map_or((tree, text), |(t, s)| (t, s.as_str()));
-    blank_trailing_macros(s, t)
-        .and_then(|freed| {
-            (parser.parse(&freed, None))
-                .filter(|f| damage(f.root_node()) <= damage(t.root_node()))
-                .map(|f| (f, freed))
-        })
-        .or(branch)
+        .map(|t| (t, copy))
 }
 
 /// `text` with each line that is one bare word the grammar read as a name
@@ -934,42 +921,6 @@ fn blank_bare_macros(mut text: String, tree: &Tree) -> String {
         text.replace_range(r.clone(), &" ".repeat(r.len()));
     }
     text
-}
-
-/// `text` with each bare word after a function's parameters (a macro such as
-/// `NO_THROW`) blanked where the grammar took it for the declarator: the
-/// real declarator then sits in an ERROR node before it, and the function is
-/// no item. A lone name after a parameter list is never a declarator. `None`
-/// when there is none.
-fn blank_trailing_macros(text: &str, tree: &Tree) -> Option<String> {
-    fn visit(n: Node, spans: &mut Vec<std::ops::Range<usize>>) {
-        let mut cursor = n.walk();
-        let kids: Vec<Node> = n.children(&mut cursor).collect();
-        let def = matches!(
-            n.kind(),
-            "function_definition" | "declaration" | "field_declaration"
-        );
-        if let Some(d) = (n.child_by_field_name("declarator")).filter(|d| {
-            def && matches!(d.kind(), "identifier" | "field_identifier")
-                && kids.iter().any(|k| {
-                    k.is_error()
-                        && k.end_byte() <= d.start_byte()
-                        && (k.children(&mut k.walk())).any(|c| c.kind() == "function_declarator")
-                })
-        }) {
-            spans.push(d.byte_range());
-        }
-        for k in kids {
-            visit(k, spans);
-        }
-    }
-    let mut spans = Vec::new();
-    visit(tree.root_node(), &mut spans);
-    let mut text = (!spans.is_empty()).then(|| text.to_string())?;
-    for r in spans {
-        text.replace_range(r.clone(), &" ".repeat(r.len()));
-    }
-    Some(text)
 }
 
 /// Lines under the outermost ERROR nodes plus one per MISSING node.
