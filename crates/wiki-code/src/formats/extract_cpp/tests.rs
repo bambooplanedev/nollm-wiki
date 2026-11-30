@@ -1523,3 +1523,37 @@ fn a_macro_with_a_literal_argument_before_a_member_hides_no_member() {
         ["Fn pump | HOT void pump(REG u8 & n) | 1-1"]
     );
 }
+
+/// A broken file with no directive and no bare macro line blanks nothing:
+/// its copy is the text, so parsing it again could never be less damaged.
+/// Counted through the parser's log, which a parse writes to.
+#[test]
+fn an_unchanged_copy_is_not_parsed_again() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_cpp::LANGUAGE.into())
+        .unwrap();
+    let parse = |parser: &mut tree_sitter::Parser, text: &str| {
+        let tree = parser.parse(text, None).unwrap();
+        assert!(tree.root_node().has_error());
+        let logged = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&logged);
+        parser.set_logger(Some(Box::new(move |_, _| {
+            count.fetch_add(1, Ordering::Relaxed);
+        })));
+        let out = super::reparse(parser, text, &tree);
+        parser.set_logger(None);
+        (out.is_some(), logged.load(Ordering::Relaxed))
+    };
+    let (_, logged) = parse(&mut parser, "int broken( {\nint fine() { return 1; }\n");
+    assert_eq!(logged, 0);
+    // A blanked `#else` branch still makes a copy worth parsing.
+    let (chosen, logged) = parse(
+        &mut parser,
+        "#if A\nint split() {\n#else\nint split() { {\n#endif\n  return 1;\n}\n",
+    );
+    assert!(logged > 0);
+    assert!(chosen);
+}
