@@ -33,7 +33,7 @@ blake3 = "1"
 ignore = "0.4"
 regex = "1"
 notify = "9"
-frostem = { version = "=2.20261016.3", default-features = false, features = ["english", "ukrainian"] }
+frostem = { version = "=2.20261016.4", default-features = false, features = ["english", "ukrainian"] }
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = { version = "0.1.52", features = ["override"] }
