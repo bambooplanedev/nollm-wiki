@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use wiki::generator::generate_corpus;
+use wiki::lint::comments::Change;
 use wiki::query::{PackBudget, Wiki};
 use wiki::setup::{Agent, Scope, SetupOptions};
 use wiki::{compile, CompileOptions};
@@ -136,7 +137,15 @@ enum Command {
         dir: Option<PathBuf>,
     },
     /// Report broken links, orphan pages and large pages; exit 1 on a broken link.
+    ///
+    /// With `--comments`, instead list comment lines added since `--base` that name a plan or task id (the word Task, Plan, Sprint or Milestone and a number).
     Lint {
+        /// Check comments added since `--base` in the current directory (git required).
+        #[arg(long, conflicts_with = "dir")]
+        comments: bool,
+        /// Revision to compare the working tree against.
+        #[arg(long, default_value = "HEAD", requires = "comments")]
+        base: String,
         #[arg(long, help = DIR_HELP)]
         dir: Option<PathBuf>,
     },
@@ -473,7 +482,32 @@ fn main() -> Result<()> {
                 print!("{text}");
             }
         }
-        Command::Lint { dir } => {
+        Command::Lint {
+            comments: true,
+            base,
+            ..
+        } => match wiki::lint::comments::check_change(&std::env::current_dir()?, &base) {
+            Change::NotARepository => println!("not a git repository: nothing to compare"),
+            Change::UnknownRevision => {
+                println!("unknown revision \"{base}\": nothing to compare");
+            }
+            Change::Found(found) => {
+                for f in &found {
+                    println!(
+                        "{}:{}: comment names a work item (\"{}\"); say what the code does or why",
+                        f.path, f.line, f.reference
+                    );
+                }
+                let n = found.len();
+                let (noun, verb) = if n == 1 {
+                    ("comment", "names")
+                } else {
+                    ("comments", "name")
+                };
+                println!("{n} {noun} {verb} a work item");
+            }
+        },
+        Command::Lint { dir, .. } => {
             let pages =
                 wiki::lint::load_compiled_pages(&wiki_dir(dir)).context("read output dir")?;
             let r = wiki::lint::lint(&pages);

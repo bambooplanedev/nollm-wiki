@@ -782,6 +782,16 @@ Prints the counts of broken links, orphan pages and large pages (over 4000 token
 offender. `[[links]]` in fenced blocks, inline code and the source body of a code page are not
 counted. Exits 1 when any link is broken, so `lint` can gate a build.
 
+    wiki lint --comments [--base REV]
+
+Compares the working tree with REV, so uncommitted edits count and the default `HEAD` means "your
+uncommitted changes". It lists the comment lines added relative to REV that name a plan or task id:
+the word `Task`, `Plan`, `Sprint` or `Milestone`, then a number, joined by a space, `-`, `#` or a
+space and `#` ("Task 6", "TASK-17", "Milestone #2"). Needs git. A new file is seen only once git
+tracks it (`git add`). Folders the compile skips (vendored code, `node_modules`, hidden folders) are
+skipped too. Findings are warnings and never change the exit code. `--dir` cannot be combined with
+`--comments`.
+
 #### hint
 
     wiki hint [--dir .nollm-wiki] [--claude-hook] [TEXT]
