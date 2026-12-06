@@ -96,13 +96,13 @@ fn check_file_flags_added_comment() {
     let f = check_file("a.rs", src, &[2]);
     assert_eq!(lines(&f), [(2, "Task 6")]);
     assert_eq!(f[0].path, "a.rs");
-    assert!(check_file("a.rs", src, &[1, 3]).is_empty());
+    assert_eq!(check_file("a.rs", src, &[1, 3]), Vec::new());
 }
 
 #[test]
 fn check_file_skips_code() {
     let src = "fn foo() {\n    let task_6 = \"Task 6\";\n}\n";
-    assert!(check_file("a.rs", src, &[2]).is_empty());
+    assert_eq!(check_file("a.rs", src, &[2]), Vec::new());
 }
 
 #[test]
@@ -115,12 +115,12 @@ fn check_file_reads_trailing_cpp_comment() {
 fn check_file_reads_one_line_of_a_block() {
     let src = "/*\n * Plan 3 of the rollout\n */\nint foo() { return 0; }\n";
     assert_eq!(lines(&check_file("a.cpp", src, &[2])), [(2, "Plan 3")]);
-    assert!(check_file("a.cpp", src, &[1, 3]).is_empty());
+    assert_eq!(check_file("a.cpp", src, &[1, 3]), Vec::new());
 }
 
 #[test]
 fn check_file_ignores_unknown_extension() {
-    assert!(check_file("a.unknownext", "// Task 6\n", &[1]).is_empty());
+    assert_eq!(check_file("a.unknownext", "// Task 6\n", &[1]), Vec::new());
 }
 
 #[test]
@@ -147,7 +147,7 @@ diff --git a/a.rs b/a.rs
 -x
 -y
 ";
-    assert!(added_lines(diff).is_empty());
+    assert_eq!(added_lines(diff), BTreeMap::new());
 }
 
 #[test]
