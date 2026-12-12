@@ -3,6 +3,7 @@
 
 mod calls;
 mod cpp;
+mod hash;
 mod python;
 mod rust;
 
@@ -235,6 +236,7 @@ pub(crate) fn attach(file: &mut File, analyzed: &Analyzed) {
             drawn: RefCell::new(BTreeSet::new()),
         };
         let mut flow = w.flow(node);
+        flow.hash = hash::code_hash(source, node, file.family == Family::Python);
         mark_outer(&mut flow, node, source.text(), hooks);
         link_nested(&mut flow, node, source.text());
         let hidden = w.groups.len() - w.drawn.borrow().len();
