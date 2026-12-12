@@ -1,5 +1,5 @@
-use super::diff::pair_by_identity;
-use super::facts::{facts, params, FnFacts, FnKey, Seg};
+use super::diff::{compare, pair_by_identity, FnChange, Line, Mark};
+use super::facts::{facts, params, DecKind, FnFacts, FnKey, Seg, Tgt};
 use std::collections::BTreeMap;
 
 fn facts_of(files: &[(&str, &str)]) -> BTreeMap<FnKey, FnFacts> {
@@ -188,7 +188,10 @@ fn walk_paths_of_case_directive_elif_loop_ends_and_try_else() {
     ]);
     let paths = |k: &FnKey| -> Vec<(String, Vec<Seg>)> {
         let fx = the(&f, k);
-        let d = fx.decisions.iter().map(|d| (d.text.clone(), d.path.clone()));
+        let d = fx
+            .decisions
+            .iter()
+            .map(|d| (d.text.clone(), d.path.clone()));
         d.chain(fx.exits.iter().map(|e| (e.text.clone(), e.path.clone())))
             .collect()
     };
@@ -216,4 +219,238 @@ fn walk_paths_of_case_directive_elif_loop_ends_and_try_else() {
     // Python's try `else` runs after the try body, under its arm
     let try_ = Seg::Arm("try".into());
     assert_eq!(at(&paths(&key("c.py", "k")), "y"), [try_]);
+}
+
+/// `compare` of the function `qual` of `path`, paired by identity, before
+/// and after.
+fn change(old: &[(&str, &str)], new: &[(&str, &str)], path: &str, qual: &str) -> FnChange {
+    let (o, n) = (facts_of(old), facts_of(new));
+    let p = pair_by_identity(&o, &n);
+    let map: BTreeMap<FnKey, FnKey> = p.pairs.iter().cloned().collect();
+    let (ok, nk) = p
+        .pairs
+        .iter()
+        .find(|(_, k)| k.path == path && k.qual == qual)
+        .expect("no such pair");
+    compare(&o[ok], &n[nk], &map)
+}
+
+fn rs(old: &str, new: &str) -> FnChange {
+    change(&[("a.rs", old)], &[("a.rs", new)], "a.rs", "f")
+}
+
+fn bytes_of(src: &str, call: &str) -> (usize, usize) {
+    let at = src.rfind(call).expect(call);
+    (at, at + call.len())
+}
+
+#[test]
+fn an_added_condition_is_one_added_decision_with_its_path() {
+    let c = rs(
+        "fn f(x: u8, y: bool) {\n    if x > 1 {\n        if y {\n            g();\n        }\n    }\n}\n",
+        "fn f(x: u8, y: bool) {\n    if x > 1 {\n        if y {\n            g();\n            if z {}\n        }\n    }\n}\n",
+    );
+    assert_eq!(
+        c.lines,
+        [Line::Decision {
+            mark: Mark::Added,
+            kind: DecKind::Arm,
+            path: vec![Seg::Arm("x > 1".into()), Seg::Arm("y".into())],
+            text: "z".into(),
+            line: 5,
+        }]
+    );
+}
+
+#[test]
+fn a_line_shift_above_a_closure_changes_nothing() {
+    let old = "fn f(v: Vec<u8>) {\n    let c = |x: u8| {\n        if x > 1 { g(); }\n    };\n    c(1);\n}\n";
+    let c = rs(old, &format!("\n\n\n{old}"));
+    assert_eq!((c.lines, c.comment_only), (vec![], false));
+}
+
+#[test]
+fn a_changed_parameter_list_is_one_signature_line() {
+    let sig = Line::Signature {
+        old: "fn f(a: u8)".into(),
+        new: "fn f(a: u8, depth: u8)".into(),
+    };
+    let c = rs("fn f(a: u8) {}\n", "fn f(a: u8, depth: u8) {}\n");
+    assert_eq!(c.lines, std::slice::from_ref(&sig));
+    // the body changed too: the signature does not hide it
+    let c = rs(
+        "fn f(a: u8) { let b = 1; }\n",
+        "fn f(a: u8, depth: u8) { let b = 2; }\n",
+    );
+    assert_eq!(c.lines, [sig, Line::OutsideCode { start: 1, end: 1 }]);
+}
+
+#[test]
+fn calls_are_a_multiset_without_paths() {
+    let old = "fn f(x: bool) {\n    if x {\n        g();\n    } else {\n    }\n}\n";
+    let moved = "fn f(x: bool) {\n    if x {\n    } else {\n        g();\n    }\n}\n";
+    assert_eq!(
+        rs(old, moved).lines,
+        [Line::OutsideCode { start: 1, end: 6 }]
+    );
+    let twice = "fn f(x: bool) {\n    if x {\n        g();\n    } else {\n        g();\n    }\n}\n";
+    assert_eq!(
+        rs(old, twice).lines,
+        [Line::Call {
+            mark: Mark::Added,
+            text: "g()".into(),
+            target: Tgt::Outside,
+            line: 5,
+            bytes: bytes_of(twice, "g()"),
+        }]
+    );
+}
+
+#[test]
+fn a_new_target_of_the_same_call_text_is_one_target_line() {
+    let f = "fn f() {\n    helper();\n}\n";
+    let c = change(
+        &[("a.rs", f)],
+        &[("a.rs", f), ("b.rs", "fn helper() {}\n")],
+        "a.rs",
+        "f",
+    );
+    assert_eq!(
+        c.lines,
+        [Line::Target {
+            text: "helper()".into(),
+            old: Tgt::Outside,
+            new: Tgt::Resolved(FnKey {
+                path: "b.rs".into(),
+                qual: "helper".into(),
+                params: "()".into(),
+                nth: 1,
+            }),
+            line: 2,
+            bytes: bytes_of(f, "helper()"),
+        }]
+    );
+}
+
+#[test]
+fn old_targets_are_compared_through_the_map() {
+    let src = "fn f() {\n    helper();\n}\n";
+    let (mut o, mut n) = (facts_of(&[("a.rs", src)]), facts_of(&[("a.rs", src)]));
+    let (o, n) = (
+        o.values_mut().next().unwrap(),
+        n.values_mut().next().unwrap(),
+    );
+    let at = |p: &str| FnKey {
+        path: p.into(),
+        qual: "helper".into(),
+        params: "()".into(),
+        nth: 1,
+    };
+    o.calls[0].target = Tgt::OneOf(vec![at("x.rs"), at("b.rs")], false);
+    n.calls[0].target = Tgt::OneOf(vec![at("a.rs"), at("c.rs")], false);
+    let map = BTreeMap::from([(at("x.rs"), at("a.rs")), (at("b.rs"), at("c.rs"))]);
+    assert_eq!(compare(o, n, &map).lines, []);
+    assert_eq!(compare(o, n, &BTreeMap::new()).lines.len(), 1);
+}
+
+#[test]
+fn equal_decisions_are_a_multiset() {
+    let one = "    v.iter().for_each(|x| if *x > 1 { g(); });\n";
+    let c = rs(
+        &format!("fn f(v: Vec<u8>) {{\n{one}{one}}}\n"),
+        &format!("fn f(v: Vec<u8>) {{\n{one}}}\n"),
+    );
+    let decisions: Vec<_> = c
+        .lines
+        .into_iter()
+        .filter(|l| matches!(l, Line::Decision { .. }))
+        .collect();
+    assert_eq!(
+        decisions,
+        [Line::Decision {
+            mark: Mark::Removed,
+            kind: DecKind::Arm,
+            path: vec![Seg::Nested("closure".into())],
+            text: "*x > 1".into(),
+            line: 3,
+        }]
+    );
+}
+
+#[test]
+fn lines_run_decisions_by_path_then_exits_then_calls() {
+    let new = "fn f(x: u8) {\n    if a {\n        while c {}\n    }\n    if x > 1 {\n        return;\n    }\n    h();\n    g();\n}\n";
+    let c = rs(
+        "fn f(x: u8) {\n    if a {\n        if b {}\n    }\n    g();\n}\n",
+        new,
+    );
+    let a = || vec![Seg::Arm("a".into())];
+    assert_eq!(
+        c.lines,
+        [
+            Line::Decision {
+                mark: Mark::Added,
+                kind: DecKind::Arm,
+                path: vec![],
+                text: "x > 1".into(),
+                line: 5,
+            },
+            Line::Decision {
+                mark: Mark::Removed,
+                kind: DecKind::Arm,
+                path: a(),
+                text: "b".into(),
+                line: 3,
+            },
+            Line::Decision {
+                mark: Mark::Added,
+                kind: DecKind::Loop,
+                path: a(),
+                text: "while c".into(),
+                line: 3,
+            },
+            Line::Exit {
+                mark: Mark::Added,
+                path: vec![Seg::Arm("x > 1".into())],
+                text: "return".into(),
+                line: 6,
+            },
+            Line::Call {
+                mark: Mark::Added,
+                text: "h()".into(),
+                target: Tgt::Outside,
+                line: 8,
+                bytes: bytes_of(new, "h()"),
+            },
+        ]
+    );
+}
+
+#[test]
+fn code_outside_decisions_and_calls_is_one_line() {
+    let c = rs(
+        "fn f() {\n    let a = 1;\n}\n",
+        "fn f() {\n    let a = 2;\n}\n",
+    );
+    assert_eq!(c.lines, [Line::OutsideCode { start: 1, end: 3 }]);
+}
+
+#[test]
+fn a_comment_only_change_has_no_line() {
+    let c = rs(
+        "fn f() {\n    // one\n    g();\n}\n",
+        "fn f() {\n    // two\n    g();\n}\n",
+    );
+    assert_eq!((c.lines, c.comment_only), (vec![], true));
+}
+
+#[test]
+fn a_python_dedent_is_listed() {
+    let c = change(
+        &[("a.py", "def f(x):\n    if x:\n        g()\n        h()\n")],
+        &[("a.py", "def f(x):\n    if x:\n        g()\n    h()\n")],
+        "a.py",
+        "f",
+    );
+    assert_eq!(c.lines, [Line::OutsideCode { start: 1, end: 4 }]);
 }
