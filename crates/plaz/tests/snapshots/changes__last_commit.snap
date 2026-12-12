@@ -1,0 +1,40 @@
+---
+source: tests/changes.rs
+expression: last
+---
+---
+title: "Last commit"
+tags: ["plaz"]
+kind: changes
+---
+# Last commit
+## Changes since 3e2f3e0 (parent) → 026f5ce
+1 function changed
+
+### `src/a.rs` — `place`
+- + decision: `qty > limit`
+- + call: `g()` → [[map/src/a_rs#g|g]]
+
+```mermaid
+flowchart TD
+    accTitle: place
+    n0(["place"])
+    n1{"qty #gt; 1"}
+    n0 --> n1
+    n2["g()"]
+    n1 -->|yes| n2
+    n3{"+ qty #gt; limit"}
+    class n3 added
+    n2 --> n3
+    n1 -->|no| n3
+    n4["+ g()"]
+    class n4 added
+    n3 -->|yes| n4
+    n5(["end"])
+    n4 --> n5
+    n3 -->|no| n5
+    classDef oneof stroke-dasharray: 5 5
+    classDef hidden stroke-dasharray: 2 2
+    classDef added stroke-width:3px
+```
+→ [[map/src/a_rs#place|full page]]

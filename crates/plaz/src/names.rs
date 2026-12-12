@@ -36,6 +36,11 @@ impl Names {
         &self.anchors[f]
     }
 
+    /// Whether `f` has a heading, so a link can reach it.
+    pub fn linked(&self, f: &FnId) -> bool {
+        self.anchors.contains_key(f)
+    }
+
     /// Who calls `f`: (caller, line, certain), the certain ones first, each
     /// group sorted by caller and line.
     pub fn callers(&self, f: &FnId) -> &[(FnId, usize, bool)] {

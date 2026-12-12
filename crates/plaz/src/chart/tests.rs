@@ -606,3 +606,17 @@ fn a_decision_chain_holds_a_test_after_loop_and_the_arms_before() {
         assert!(lines.contains(&want.to_string()), "{want} not in {lines:?}");
     }
 }
+
+#[test]
+fn over_the_cap_with_only_removed_marks_there_is_no_chart() {
+    let flow = flow_of(
+        (0..MAX_NODES + 10)
+            .map(|i| sure(&format!("r{i}"), i))
+            .collect(),
+    );
+    let marks = Marks {
+        removed: vec!["gone()".to_string()],
+        ..Marks::default()
+    };
+    assert_eq!(change_chart("f", "a.rs", &flow, &marks), None);
+}

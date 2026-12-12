@@ -806,8 +806,7 @@ pub(crate) fn chart(name: &str, path: &str, flow: &Flow) -> String {
 
 /// The fenced `mermaid` block of `flow` with `marks`: the whole chart when
 /// it is `readable`, else its changed region (`region::region`) when that
-/// is, else `None`.
-#[cfg_attr(not(test), expect(dead_code, reason = "the change pages draw it next"))]
+/// is and a node outside the removed group is marked, else `None`.
 pub(crate) fn change_chart(name: &str, path: &str, flow: &Flow, marks: &Marks) -> Option<String> {
     let (closed, undrawn) = (RefCell::new(BTreeMap::new()), undrawn(flow));
     let mut c = draw(name, path, flow, &closed, &undrawn, marks);
@@ -815,6 +814,10 @@ pub(crate) fn change_chart(name: &str, path: &str, flow: &Flow, marks: &Marks) -
     let whole = c.body(&c.lines);
     if readable(c.nodes, whole.chars().count()) {
         return Some(fenced(name, &whole));
+    }
+    // Only the removed group marked: a region of "…" tells nothing.
+    if !c.lines.iter().any(|(i, _)| matches!(i, Item::Class(_))) {
+        return None;
     }
     let lines = region::region(&c.lines);
     let body = c.body(&lines);

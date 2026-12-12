@@ -1,0 +1,332 @@
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tempfile::TempDir;
+
+/// `git args` in `dir` with no user or system config, a fixed identity and
+/// fixed dates, so the same steps give the same SHAs.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_DATE", "2000-01-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+/// A temp dir holding `repo/` (a git repository on `branch` with `files`,
+/// not committed) and room for `vault/`.
+fn repo_on(branch: &str, files: &[(&str, &str)]) -> (TempDir, PathBuf) {
+    let d = tempfile::tempdir().unwrap();
+    let repo = d.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", branch]);
+    common::write_files(&repo, files);
+    (d, repo)
+}
+
+fn repo(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
+    repo_on("main", files)
+}
+
+/// Commits every file of `dir`; the new HEAD's first 7 hex digits.
+fn commit(dir: &Path, msg: &str) -> String {
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "--allow-empty", "-m", msg]);
+    git(dir, &["rev-parse", "--short=7", "HEAD"])
+}
+
+fn refresh(repo: &Path, vault: &Path) -> plaz::Written {
+    let lock = plaz::write::lock(vault).unwrap();
+    plaz::changes::refresh(repo, vault, &lock).unwrap()
+}
+
+/// Refreshes into `<repo>/../vault`; the two pages.
+fn pages(repo: &Path) -> (String, String) {
+    let vault = repo.parent().unwrap().join("vault");
+    refresh(repo, &vault);
+    (
+        common::map_page(&vault, "map/changes/last-commit"),
+        common::map_page(&vault, "map/changes/this-branch"),
+    )
+}
+
+/// The line under a page's title.
+fn state(page: &str) -> &str {
+    page.lines()
+        .skip_while(|l| !l.starts_with("# "))
+        .nth(1)
+        .unwrap()
+}
+
+const PLACE_1: &str =
+    "pub fn place(qty: u8, limit: u8) {\n    if qty > 1 {\n        g();\n    }\n}\nfn g() {}\n";
+const PLACE_2: &str = "pub fn place(qty: u8, limit: u8) {\n    if qty > 1 {\n        g();\n    }\n    if qty > limit {\n        g();\n    }\n}\nfn g() {}\n";
+
+#[test]
+fn last_commit_lists_the_change_and_names_both_commits() {
+    let (_d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    let parent = commit(&repo, "one");
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    let head = commit(&repo, "two");
+    let (last, _) = pages(&repo);
+    assert!(
+        last.contains(&format!("## Changes since {parent} (parent) → {head}\n")),
+        "{last}"
+    );
+    insta::assert_snapshot!("last_commit", last);
+}
+
+#[test]
+fn this_branch_compares_with_the_merge_base_and_includes_lower_branches() {
+    let (_d, repo) = repo(&[("src/a.rs", "pub fn f(x: u8) {}\npub fn h(x: u8) {}\n")]);
+    let base = commit(&repo, "base");
+    git(&repo, &["checkout", "-q", "-b", "feat-a"]);
+    common::write_files(
+        &repo,
+        &[(
+            "src/a.rs",
+            "pub fn f(x: u8) {\n    if x > 1 { return; }\n}\npub fn h(x: u8) {}\n",
+        )],
+    );
+    commit(&repo, "a");
+    git(&repo, &["checkout", "-q", "-b", "feat-b"]);
+    common::write_files(
+        &repo,
+        &[(
+            "src/a.rs",
+            "pub fn f(x: u8) {\n    if x > 1 { return; }\n}\npub fn h(x: u8) {\n    if x > 2 { return; }\n}\n",
+        )],
+    );
+    let head = commit(&repo, "b");
+    let (last, branch) = pages(&repo);
+    assert_eq!(
+        state(&branch),
+        format!("## Changes since {base} (merge-base with main) → {head}")
+    );
+    for f in ["### `src/a.rs` — `f`", "### `src/a.rs` — `h`"] {
+        assert!(branch.contains(f), "{f} not in {branch}");
+    }
+    assert!(!last.contains("— `f`"), "{last}");
+}
+
+#[test]
+fn the_new_side_is_head_not_the_working_tree() {
+    let (_d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    git(&repo, &["checkout", "-q", "-b", "feat"]);
+    common::write_files(&repo, &[("src/b.rs", "pub fn k() {}\n")]);
+    commit(&repo, "two");
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    let (last, branch) = pages(&repo);
+    for page in [&last, &branch] {
+        assert!(!page.contains("qty > limit"), "{page}");
+        assert!(page.contains("### `src/b.rs` — `k`"), "{page}");
+    }
+}
+
+#[test]
+fn pages_say_why_there_is_nothing_to_compare() {
+    let d = tempfile::tempdir().unwrap();
+    let plain = d.path().join("repo");
+    common::write_files(&plain, &[("a.rs", "fn f() {}\n")]);
+    let (last, branch) = pages(&plain);
+    assert_eq!(state(&last), "Not a git repository: nothing to compare.");
+    assert_eq!(state(&branch), "Not a git repository: nothing to compare.");
+    assert!(
+        last.starts_with(
+            "---\ntitle: \"Last commit\"\ntags: [\"plaz\"]\nkind: changes\n---\n# Last commit\n"
+        ),
+        "{last}"
+    );
+    assert!(branch.contains("\n# This branch\n"), "{branch}");
+
+    let (_d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    let (last, branch) = pages(&repo);
+    assert_eq!(state(&last), "No commit yet: nothing to compare.");
+    assert_eq!(state(&branch), "No commit yet: nothing to compare.");
+
+    let root = commit(&repo, "one");
+    let (last, branch) = pages(&repo);
+    assert_eq!(
+        state(&last),
+        format!("Root commit {root}: nothing to compare.")
+    );
+    assert_eq!(
+        state(&branch),
+        "On the default branch main: nothing to compare."
+    );
+
+    git(&repo, &["checkout", "-q", "-b", "feat"]);
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    let head = commit(&repo, "two");
+    git(&repo, &["checkout", "-q", "--detach", "feat"]);
+    let (last, branch) = pages(&repo);
+    assert_eq!(
+        state(&last),
+        format!("## Changes since {root} (parent) → {head} (detached)")
+    );
+    assert_eq!(
+        state(&branch),
+        format!("## Changes since {root} (merge-base with main) → {head} (detached)")
+    );
+
+    let (_t, trunk) = repo_on("trunk", &[("src/a.rs", PLACE_1)]);
+    commit(&trunk, "one");
+    let (_, branch) = pages(&trunk);
+    assert_eq!(
+        state(&branch),
+        "No default branch (no remote HEAD, main or master): nothing to compare."
+    );
+}
+
+#[test]
+fn the_same_git_state_gives_the_same_bytes() {
+    let (d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    commit(&repo, "two");
+    let vault = d.path().join("vault");
+    assert_eq!(refresh(&repo, &vault).written, 2);
+    assert_eq!(refresh(&repo, &vault).unchanged, 2);
+}
+
+#[test]
+fn a_plain_build_leaves_change_pages_and_the_same_index() {
+    let (d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    let (vault, fresh) = (d.path().join("vault"), d.path().join("fresh"));
+    refresh(&repo, &vault);
+    plaz::build(&repo, &vault).unwrap();
+    plaz::build(&repo, &fresh).unwrap();
+    assert!(vault.join("map/changes/last-commit.md").is_file());
+    assert!(vault.join("map/changes/this-branch.md").is_file());
+    assert_eq!(
+        common::map_page(&vault, "map/index"),
+        common::map_page(&fresh, "map/index")
+    );
+}
+
+/// A body of more than `MIN_RENAME_BODY` characters.
+const LONG: &str = "{\n    if a > 1 { return a + 100000; }\n    if a > 2 { return a + 200000; }\n    if a > 3 { return a + 300000; }\n    if a > 4 { return a + 400000; }\n    if a > 5 { return a + 500000; }\n    if a > 6 { return a + 600000; }\n    if a > 7 { return a + 700000; }\n    if a > 8 { return a + 800000; }\n    if a > 9 { return a + 900000; }\n    if a > 10 { return a + 1000000; }\n    a\n}\n";
+
+#[test]
+fn moves_renames_removals_and_namesakes_are_listed() {
+    let store = "pub struct Store;\nimpl Store {\n    pub fn get(&self, _k: u8) {}\n}\npub struct Cache;\nimpl Cache {\n    pub fn get(&self, _k: u8) {}\n}\n";
+    let user = "pub fn run() {\n    let t = make();\n    t.get(1);\n}\nfn make() -> crate::b::Store { todo!() }\n";
+    let walk = format!("pub fn walk(a: u32) -> u32 {LONG}").replacen("100000", "1", 1);
+    let twin =
+        |name: &str| format!("pub fn {name}(a: u32) -> u32 {LONG}").replacen("100000", "2", 1);
+    let (_d, repo) = repo(&[
+        ("src/lib.rs", "mod a;\nmod b;\nmod c;\nmod u;\n"),
+        (
+            "src/a.rs",
+            &format!(
+                "{walk}pub fn old(a: u32) -> u32 {LONG}{}pub fn gone() {{}}\n",
+                twin("same")
+            ),
+        ),
+        ("src/b.rs", store),
+        ("src/c.rs", ""),
+        ("src/u.rs", user),
+    ]);
+    commit(&repo, "one");
+    common::write_files(
+        &repo,
+        &[
+            (
+                "src/a.rs",
+                &format!("pub fn new(a: u32, b: u32) -> u32 {LONG}{}", twin("twin")),
+            ),
+            (
+                "src/b.rs",
+                &format!("{store}pub struct Other;\nimpl Other {{\n    pub fn get(&self, _k: u8) {{}}\n}}\n"),
+            ),
+            ("src/c.rs", &walk),
+        ],
+    );
+    commit(&repo, "two");
+    let (last, _) = pages(&repo);
+    for want in [
+        "- moved from `src/a.rs` to `src/c.rs`: 1 function\n",
+        "- renamed: `old` → `new` in `src/a.rs`\n",
+        "- renamed: `same` → `twin` in `src/a.rs`\n",
+        "### `src/a.rs` — `gone`\n- − function\n",
+        "### `src/b.rs` — `Other::get`\n- + function\n",
+        "- signature: `pub fn old(a: u32) -> u32` → `pub fn new(a: u32, b: u32) -> u32`\n",
+        "> [!info]- new namesake `Other::get`: 1 call in 1 function now reads one of\n> - [[map/src/u_rs#run|run]]\n",
+    ] {
+        assert!(last.contains(want), "{want:?} not in {last}");
+    }
+    // A rename alone is the rename line: the signature differs only by the name.
+    assert!(!last.contains("— `twin`"), "{last}");
+    assert_eq!(
+        last.lines().nth(7).unwrap(),
+        "1 function changed · 1 added · 1 removed · 1 moved · 2 renamed · 1 function whose one-of lists gained `Other::get`"
+    );
+}
+
+#[test]
+#[ignore = "needs npx and the network: run by hand"]
+fn the_change_pages_parse_with_mermaid_cli() {
+    // A removed decision and call, an edited condition, an added call.
+    let (d, repo) = repo(&[("src/a.rs", PLACE_2)]);
+    commit(&repo, "one");
+    common::write_files(
+        &repo,
+        &[(
+            "src/a.rs",
+            "pub fn place(qty: u8, limit: u8) {\n    if qty >= 1 {\n        g();\n        g();\n    }\n}\nfn g() {}\n",
+        )],
+    );
+    commit(&repo, "two");
+    let vault = d.path().join("vault");
+    refresh(&repo, &vault);
+    for page in ["last-commit", "this-branch"] {
+        let md = vault.join(format!("map/changes/{page}.md"));
+        let out = d.path().join(format!("{page}.out.md"));
+        let run = Command::new("npx")
+            .args(["-y", "@mermaid-js/mermaid-cli@12.2.0", "-q", "-i"])
+            .arg(&md)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{page}: {run:?}");
+    }
+    let last = std::fs::read_to_string(d.path().join("last-commit.out.md")).unwrap();
+    assert!(last.contains("![diagram]"), "{last}");
+    assert!(common::map_page(&vault, "map/changes/last-commit").contains(":::removed"));
+}
+
+#[test]
+fn list_lines_show_paths_and_old_targets_gone_from_head() {
+    let (_d, repo) = repo(&[(
+        "src/a.rs",
+        "pub fn f(x: u8) {\n    match x {\n        0 => if x > 1 { g(); },\n        _ => {}\n    }\n}\npub fn g() {}\n",
+    )]);
+    commit(&repo, "one");
+    common::write_files(
+        &repo,
+        &[(
+            "src/a.rs",
+            "pub fn f(x: u8) {\n    match x {\n        0 => if x >= 1 { g(); },\n        _ => {}\n    }\n}\n",
+        )],
+    );
+    commit(&repo, "two");
+    let (last, _) = pages(&repo);
+    for want in [
+        "- ~ decision: in `match x` › `0` › `x > 1` → `x >= 1`\n",
+        "- ~ call: `g()`: `g` → outside the project\n",
+        "- − function\n",
+    ] {
+        assert!(last.contains(want), "{want:?} not in {last}");
+    }
+}

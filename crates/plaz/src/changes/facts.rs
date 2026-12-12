@@ -132,7 +132,7 @@ pub fn facts(r: &Resolved) -> BTreeMap<FnKey, FnFacts> {
 /// The key of every item of every file of `r`, so each call target has one.
 /// Only charted items count toward `nth`: a deleted declaration does not
 /// shift the pairing of the definitions after it.
-fn keys(r: &Resolved) -> BTreeMap<FnId, FnKey> {
+pub(crate) fn keys(r: &Resolved) -> BTreeMap<FnId, FnKey> {
     let mut out = BTreeMap::new();
     for (path, file) in &r.project().files {
         let mut seen: BTreeMap<(String, String), usize> = BTreeMap::new();
