@@ -3351,6 +3351,21 @@ fn a_lambda_bound_to_a_declared_type_is_not_linked_but_an_auto_one_is() {
 }
 
 #[test]
+fn a_cpp_outline_lists_catch_arms_plainly() {
+    let src =
+        "void f() {\n    try {\n        a();\n    } catch (const E&) {\n        b();\n    }\n}\n";
+    let (_d, vault) = common::built(&[("a.cpp", src)]);
+    let out = common::outline(&common::map_page(&vault, "map/a_cpp"), "f");
+    let tops: Vec<&str> = out
+        .iter()
+        .filter(|l| l.starts_with("- "))
+        .map(String::as_str)
+        .collect();
+    assert!(tops.iter().all(|l| !l.contains("else if")), "{out:#?}");
+    assert_eq!(tops.len(), 2, "{out:#?}");
+}
+
+#[test]
 fn a_c_outline_tells_an_else_if_from_a_separate_if() {
     let src = "void f(int x) {\n    if (x > 1) one();\n    else if (x > 2) two();\n    if (x > 3) three();\n}\n";
     let (_d, vault) = common::built(&[("a.c", src)]);

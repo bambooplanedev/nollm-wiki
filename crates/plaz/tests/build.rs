@@ -3784,7 +3784,7 @@ fn a_python_outline_tells_elif_and_except_from_a_separate_if() {
             "- else if `b`",
             "- `c`",
             "- `try`",
-            "- else if `except ValueError`"
+            "- `except ValueError`"
         ],
         "{out:#?}"
     );

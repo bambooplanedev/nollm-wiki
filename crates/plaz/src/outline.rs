@@ -73,13 +73,19 @@ impl Outline<'_> {
                     }
                     None => d,
                 };
+                // `try`/`except` and `#if`/`#elif` arms are not a chain.
+                let chain = head.is_none()
+                    && !arms
+                        .first()
+                        .and_then(|a| a.cond.as_deref())
+                        .is_some_and(|c| c == "try" || c.starts_with('#'));
                 let text = |a: &Arm| a.cond.as_deref().map_or("else".into(), inline_code);
                 for (i, a) in arms.iter().enumerate() {
                     self.steps(&a.pre, d);
                     // With no head, every arm after the first hangs off the
                     // `no` of the one before: an `else if`.
                     let item = match &a.cond {
-                        Some(c) if head.is_none() && i > 0 => format!("else if {}", inline_code(c)),
+                        Some(c) if chain && i > 0 => format!("else if {}", inline_code(c)),
                         _ => text(a),
                     };
                     self.item(d, &item);
@@ -399,6 +405,28 @@ mod tests {
                 "  - `1`",
                 "  - `2`",
             ]
+        );
+    }
+
+    #[test]
+    fn try_and_preprocessor_arms_are_not_an_else_if_chain() {
+        let tried = branch(
+            vec![
+                arm(Some("try"), vec![], false),
+                arm(Some("except E"), vec![], false),
+            ],
+            false,
+        );
+        let group = branch(
+            vec![
+                arm(Some("#if A"), vec![], false),
+                arm(Some("#elif B"), vec![], false),
+            ],
+            false,
+        );
+        assert_eq!(
+            items(vec![tried, group]),
+            ["- `try`", "- `except E`", "- `#if A`", "- `#elif B`"]
         );
     }
 
