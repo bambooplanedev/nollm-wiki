@@ -112,9 +112,16 @@ pub fn compare(old: &FnFacts, new: &FnFacts, map: &BTreeMap<FnKey, FnKey>) -> Fn
     );
     // An edited condition: the only removed and the only added decision
     // under one parent, of one kind, neither text found on the other side.
+    // The head of a wrapped group (its `inside[0]` at `at`) stays a line.
+    let heads: BTreeSet<(&[Seg], &str)> = wraps
+        .keys()
+        .filter_map(|(at, inside, _)| Some((&at[..], seg_text(inside.first()?)?)))
+        .collect();
     let mut under: BTreeMap<&[Seg], [Vec<&Decision>; 2]> = BTreeMap::new();
     for (m, d) in &decs {
-        under.entry(&d.path).or_default()[usize::from(*m == Mark::Added)].push(d);
+        if !heads.contains(&(&d.path[..], &d.text[..])) {
+            under.entry(&d.path).or_default()[usize::from(*m == Mark::Added)].push(d);
+        }
     }
     let paired: Vec<(&Decision, &Decision)> = under
         .into_values()
@@ -129,7 +136,11 @@ pub fn compare(old: &FnFacts, new: &FnFacts, map: &BTreeMap<FnKey, FnKey>) -> Fn
             _ => None,
         })
         .collect();
-    decs.retain(|(_, d)| !paired.iter().any(|(r, _)| r.path == d.path));
+    decs.retain(|(_, d)| {
+        !paired
+            .iter()
+            .any(|(r, a)| std::ptr::eq(*r, *d) || std::ptr::eq(*a, *d))
+    });
     let mut ds: Vec<(&[Seg], usize, Line)> = decs
         .into_iter()
         .map(|(mark, d)| {
@@ -247,6 +258,14 @@ fn calls(old: &FnFacts, new: &FnFacts, map: &BTreeMap<FnKey, FnKey>) -> Vec<Line
     out.extend(added.into_iter().map(call));
     out.sort_by_key(|(line, _)| *line);
     out.into_iter().map(|(_, l)| l).collect()
+}
+
+/// The decision text a path segment stands for, if any.
+fn seg_text(s: &Seg) -> Option<&str> {
+    match s {
+        Seg::Head(t) | Seg::Arm(t) | Seg::Else(t) | Seg::Loop(t) | Seg::LoopElse(t) => Some(t),
+        Seg::Nested(_) | Seg::Finally => None,
+    }
 }
 
 /// Wrapped groups: (at, inside, outside) to [decisions, exits].

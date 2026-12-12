@@ -777,3 +777,91 @@ fn a_decision_moved_to_another_arm_is_one_line_under_the_common_parent() {
         }]
     );
 }
+
+fn arm(mark: Mark, path: &[&str], text: &str, line: usize) -> Line {
+    Line::Decision {
+        mark,
+        kind: DecKind::Arm,
+        path: path.iter().map(|p| Seg::Arm((*p).into())).collect(),
+        text: text.into(),
+        line,
+    }
+}
+
+#[test]
+fn a_wrapper_is_never_paired_with_a_removed_sibling() {
+    let old = nested(false).replacen("{\n", "{\n    if z {}\n", 1);
+    let c = rs(&old, &nested(true));
+    assert_eq!(
+        c.lines,
+        [
+            arm(Mark::Removed, &[], "z", 2),
+            arm(Mark::Added, &[], "limit > 0", 2),
+            wrap(false),
+        ]
+    );
+}
+
+#[test]
+fn a_decision_added_inside_a_wrap_is_listed_apart() {
+    let new = nested(true).replacen("limit > 0 {\n", "limit > 0 {\n        if d {}\n", 1);
+    let c = rs(&nested(false), &new);
+    assert_eq!(
+        c.lines,
+        [
+            arm(Mark::Added, &[], "limit > 0", 2),
+            arm(Mark::Added, &["limit > 0"], "d", 3),
+            wrap(false),
+        ]
+    );
+}
+
+#[test]
+fn a_wrapped_decision_whose_text_changed_stays_listed() {
+    let c = rs(
+        "fn f() {\n    if a {}\n    if b {}\n}\n",
+        "fn f() {\n    if w {\n        if a {}\n        if b2 {}\n    }\n}\n",
+    );
+    assert_eq!(
+        c.lines,
+        [
+            arm(Mark::Added, &[], "w", 2),
+            arm(Mark::Removed, &[], "b", 3),
+            arm(Mark::Added, &["w"], "b2", 4),
+            Line::Wrapped {
+                at: vec![],
+                inside: vec![Seg::Arm("w".into())],
+                outside: false,
+                decisions: 1,
+                exits: 0,
+            },
+        ]
+    );
+}
+
+#[test]
+fn pairing_needs_one_and_one_under_one_parent() {
+    let c = rs(
+        "fn f() {\n    if a {}\n    if b {}\n}\n",
+        "fn f() {\n    if c {}\n}\n",
+    );
+    assert_eq!(
+        c.lines,
+        [
+            arm(Mark::Removed, &[], "a", 2),
+            arm(Mark::Added, &[], "c", 2),
+            arm(Mark::Removed, &[], "b", 3),
+        ]
+    );
+    let c = rs(
+        "fn f() {\n    if p {\n        if a {}\n    }\n    if q {}\n}\n",
+        "fn f() {\n    if p {}\n    if q {\n        if b {}\n    }\n}\n",
+    );
+    assert_eq!(
+        c.lines,
+        [
+            arm(Mark::Removed, &["p"], "a", 3),
+            arm(Mark::Added, &["q"], "b", 4),
+        ]
+    );
+}
