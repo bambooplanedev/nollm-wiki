@@ -2,7 +2,7 @@
 
 Approved 2026-11-13.
 
-Status: function charts for Rust, Python and C/C++, call targets, index pages, `plaz build` and `plaz setup` exist (a preview, installed with nollm-wiki). State diagrams, "what changed in the logic", the other languages and publishing are planned; each is marked as planned where it appears below.
+Status: function charts for Rust, Python and C/C++, call targets, index pages, `plaz build` and `plaz setup` exist (a preview, installed with nollm-wiki). "What changed in the logic" pages (`map/changes/`, refreshed by a git hook) exist too. State diagrams, the other languages and publishing are planned; each is marked as planned where it appears below.
 
 ## Why
 
@@ -11,7 +11,7 @@ Large projects written mostly by coding agents are too big to hold in one head, 
 plaz shows what the code really does, so that:
 
 - the owner reads each decision with its literal condition in a browser and sees "that is not what I meant";
-- an agent, after its change, sees which conditions and transitions changed (planned: see "What changed in the logic").
+- the owner, after an agent's commit, sees which conditions and transitions changed (see "What changed in the logic").
 
 The map never judges whether a "because" is right. It shows it; the human judges. It shows changes; it does not enforce acknowledgement.
 
@@ -64,9 +64,21 @@ A call adds a node of its own only when it says something the nodes around it do
 
 Each chart carries a coverage line: counts of resolved / one of / outside / hidden calls (and local ones, when there are), plus branches and code not drawn (Rust `?`, `unwrap_or`, Rust `assert!`-family macros and Python `assert` (counted as `assert`, no node), conditions inside closures or ternaries, C/C++ `#if` branches, `goto` and jumps hidden in macros, chain steps and wrappers not drawn).
 
-## What changed in the logic (planned, not built)
+## What changed in the logic
 
-Against any commit, default HEAD (uncommitted work vs last commit). plaz would extract the old tree from a `git archive` of that commit into a temporary directory and compare by node identity = function + condition text + arm order (set difference, no tree matching). The output would be a page for people, and the same text in the terminal. Git is the history; no map history is stored.
+Two pages under `map/changes/`, written by the hook build (`plaz hook`, and `plaz setup` once) and linked from `map/index.md`: `last-commit.md` (HEAD against its first parent) and `this-branch.md` (HEAD against the merge-base of HEAD and the default branch: the remote's HEAD if set, else `main`, else `master`; in a stack of branches it includes the lower branches). The new side is always the HEAD commit, taken from `git archive`, never the working tree: uncommitted edits cannot leak into a page. There is no Uncommitted page and no way to compare against another base. A plain `plaz build` does not write or prune `map/changes/`, so `map/index.md` is the same whichever command ran last; one writer lock covers both. Git is the history; no map history is stored.
+
+A page whose comparison does not exist is one line saying so: not a git repository; no commit; root commit; on the default branch; no merge-base; shallow clone (the parent or merge-base is not fetched); `Could not read commit `<sha7>`: nothing to compare.` A detached HEAD says "detached" in the header and compares the same. Each page names the commits it compares by their first 7 hex digits, never times, so its text depends only on git state.
+
+Both trees are built in full: an untouched function's call target can change when another file changes, so no "changed files only" shortcut. A function is listed when its signature, a decision, an exit (`return`, `break`, `continue` and the other exits plaz draws) or a call differs, or a call's target form or resolved target changed (also in unchanged code). Code that changed outside decisions, calls and exits (a token hash that drops comments and keeps Python indentation differs, nothing above does) is one line, `code changed outside decisions and calls`, with its lines. Comment-only changes appear only in the count line. A false "changed" line is cheaper than a silent miss.
+
+- **Identity.** A function is its file path and qualified name; the parameter list breaks a tie only when that pair is not unique on a side, then position (`_2`). A changed parameter list is one `signature: old → new` line. A decision or exit is its kind, condition text and the path of ancestor decisions and arms, by condition or header text, never by line label. Calls are a multiset within the function, by text and target, without the ancestor path.
+- **Moves and renames** are found before comparing. Moved: the same qualified name, unique among the removed and added functions. Renamed: a different name, a body hash unique on both sides, a minimum body size. Resolved call targets are compared through that map, so a move does not list its callers. Moves are one line per file pair, with a count.
+- **Pairing.** An edited condition is `− old` next to `+ new`, in position order with its parent path, paired as `old → new` only when both are the same kind, exactly one was removed and one added under the same parent, and neither text exists elsewhere on the other side.
+- **Wrapping.** Decisions whose text and path vanished but whose text reappears exactly once under a new parent are one line per new parent (`now inside `limit > 0`: 7 decisions`).
+- **Namesakes.** Functions changed only because a new namesake joined a "one of" list are grouped under one line per new candidate, each function listed under it, folded, with no charts; they have their own count in the header and are not in "N functions changed".
+- **Layout.** A header line with the counts, then per function (sorted by file path, then position) a list: signature, decisions, exits, then calls, each with its parent path, marked `+`, `−` or `~` in the text; colour or dash styling is extra. Under the list one chart of the new state, with the removed nodes in a dashed group, drawn when readable. A chart over the threshold shows only the changed region: the changed nodes, the chain of decisions above each, their direct neighbours, the rest as single `…` nodes; if even that is over the threshold, the list stands alone. Literal text only, through the same escaping as the map.
+- **The hook.** One `reference-transaction` hook (git 2.28+) that acts on the `committed` state, so commit, amend, merge, rebase, reset, checkout and a fetch that moves the default branch are covered. It is one line, inserted into the hook file right after its `#!` line, never replacing the file: `{ [ "$1" = committed ] && [ -x <exe> ] && <exe> hook; } </dev/null >/dev/null 2>&1 & # plaz: map/changes`. It runs in the background with all streams closed, so git never waits; it prints nothing, never fails the git command and does nothing when the binary is missing. One build runs at a time, and a newer trigger supersedes a queued one. `plaz setup` installs it by default (`--no-hook` skips it) only when the source is the repository top; a subdirectory source gets the pages written at setup, but no hook. It prints the line to add instead of writing when `core.hooksPath` is set, the hook file is a symlink, is not UTF-8 or has a shebang other than sh, bash, dash, zsh or ksh. `plaz setup --remove` gives back the exact bytes of the hook file. This is a git hook, not an agent hook: plaz still tells agents nothing.
 
 ## Output
 
@@ -76,7 +88,7 @@ Markdown pages with Mermaid, written by default into `<source>/.nollm-wiki/map/`
 
 - No model, no paraphrase of conditions, no guessing of intent, no flagging of "suspicious" logic.
 - No end-to-end flows, entry points, or sequence diagrams: navigation between charts replaces them, and the index pages re-list certain links from the top down, claiming no path beyond them.
-- No commit/PR diff output (skipped for now).
+- No Uncommitted page and no comparison against another base: the change pages are HEAD against its parent and against the merge-base with the default branch.
 - No stored map history.
 - No project specs as a source: the map must work on any repo.
 - No precise name resolution of our own (Sourcetrail and GitHub stack-graphs both died on per-language upkeep).
@@ -97,11 +109,10 @@ Decided by the owner:
 - Lighter charts (2026-11-26): chain steps and `Some`/`Ok`/`Err` wrappers outside the project are not drawn, the Calls list and the coverage line still name them, and runs of calls that link nowhere share a node, a line each; this revisits the earlier "charts complete, no collapsing" rule.
 - State diagrams in the simple shape; sequence diagrams deferred.
 - Obsidian is the main view (owner decision, revised 2026-12-12; earlier: a browser view through Quartz). Quartz builds the pages but is not a target of rendering work. Agent access too (planned, see open-questions.md).
-- No stored history; compare with commits on demand.
+- Change pages refreshed by a git hook (2026-12-12): last commit and this branch, from git, no stored history, no command to compare against another base.
 - A tool of its own, depending on the code layer of `wiki` (`wiki-code`) as a library; it began in a repository of its own and is now a crate of this workspace, depending on it by path.
 
 Made during design (open to change):
-- Change baseline HEAD by default.
 - Comments shown whole up to a line cap, then a link to the lines; never cut to the first sentence.
 - Charts complete in what they decide: every decision, exit and call that links or reads "one of" is a node; only calls that repeat what another node says are left out or put together (see "Call targets"), and the Calls list stays the complete view. No collapsing of large functions: every function has its outline, and its chart is drawn only when readable in Obsidian (20 nodes, 50,000 characters, measured); otherwise a notice points to the outline.
 - Python nested defs and closures drawn as their own sub-charts.

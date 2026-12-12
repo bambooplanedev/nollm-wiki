@@ -5,11 +5,11 @@ State on 2026-11-16. The design is in [design.md](design.md). Rust, Python and C
 ## Next step
 
 - **The C/C++ measurement gate goes to the owner** (see Measured). Its last misses were fixed or recorded as limitations, but no unseen tree was judged after the last fixes.
-- **Then shell, JS/TS and Go** (their own plans, in that order), state diagrams and "what changed in the logic".
+- **Then shell, JS/TS and Go** (their own plans, in that order) and state diagrams.
 
 ## Agents
 
-- **Agent access.** The design gives agents the CLI only (`plaz changes`, planned). Whether a small MCP server is worth having is open.
+- **Agent access.** The design gives agents the CLI only. Whether a small MCP server is worth having is open.
 
 ## Resolution rules
 
@@ -167,6 +167,11 @@ State on 2026-11-16. The design is in [design.md](design.md). Rust, Python and C
 - **`<T as Display>` in link text** may render as an HTML tag in Quartz. Open until the renderer research.
 - **Python method links read `A::step`,** not `A.step`: the name comes from the shared code layer.
 
+- **"Full page" links in the change pages** use HEAD's names, so with uncommitted edits or a stale plain build an anchor may not match the map page.
+- **Old git.** Git older than 2.28 has no `reference-transaction` hook and ignores the line.
+- **`export-ignore`.** Paths a `.gitattributes` marks `export-ignore` are missing from the old and the new tree alike, since both come from `git archive`.
+- **A subdirectory source** gets its change pages written at setup, but no hook, so the hook does not refresh them.
+- **Moves are matched by unique qualified name.** A still-present prototype that stops being called while a same-name one elsewhere starts being called reads as a move.
 - **Mermaid limits.** Mermaid.js stops at 50,000 characters, which the map also applies; the node threshold (see "Chart threshold") is far tighter. A chart over either is not drawn: one line gives its decisions and nodes and points to the outline. Not checked in Quartz.
 - **Clicks in Obsidian** (measured 2026-12-12, Obsidian 1.15.1). A copy of the nested-click fixture's page was opened in reading view and each chart node clicked at its centre with a mouse event; the note that became active was read. Three `click` forms: the relative `href "../b_rs#helper"` of today, the vault-root `href "map/src/b_rs#helper"` and the vault-root `href "map/src/b_rs.md#helper"`. Criterion: the target note becomes active at the target heading. Result: none does. Obsidian's renderer makes every `href` an external link; each click leaves the page as it is and shows "Cannot open location". Not tried: `class … internal-link` (the node text would have to be the note name) and `obsidian://` URLs (need the vault name or an absolute path). The wikilink lists stay the way to follow a call.
 - **Chart threshold** (measured 2026-12-12, Obsidian 1.15.1, window 1280×800, default settings with readable line length on). Corpus: the map of this workspace (1,083 charts) plus synthetic Rust charts with N = 10, 20, …, 200 nodes, each as a straight chain and as a balanced if/else tree (40 charts). Node count: the chart lines that define a node, start, end and notes included (equal to the nodes Obsidian drew on every chart). Per chart, the effective label size is 16 px × the smaller of rendered width / viewBox width and rendered height / viewBox height. Criterion: legible at 11 px or more; the threshold is the largest N at which at least 95 % of the charts with N nodes or fewer are legible, rounded down to a multiple of 5. Share legible among charts with ≤ N nodes: 10: 100 %, 15: 99.3 %, 20: 96.9 %, 24: 95.01 %, 25: 94.95 %, 30: 92.9 %, 50: 86.6 %, 100: 82.6 %, 200: 81.3 %. Chains never shrink (16 px up to 200 nodes: they grow tall, not wide); trees fall to 9.1 px at 20 nodes, 4.6 px at 40 and about 2 px at 100. The smallest illegible chart has 12 nodes. Result: **20 nodes**. The cutoff depends on the corpus mix: 614 of the 1,123 charts have 10 nodes or fewer, all legible, and they carry the cumulative share; by band, 89 % of charts with 11-20 nodes are legible and 58 % with 21-30. The workspace map alone gives 25.
