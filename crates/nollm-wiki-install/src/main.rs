@@ -83,7 +83,7 @@ struct SetupArgs {
     /// wiki: the prompt hook (off by default).
     #[arg(long, conflicts_with = "no_hook")]
     hook: bool,
-    /// wiki: no prompt hook (the default).
+    /// wiki: no prompt hook (the default); plaz: no git hook.
     #[arg(long)]
     no_hook: bool,
     /// Undo each module's setup.

@@ -304,9 +304,28 @@ fn setup_with_a_missing_binary_says_update() {
 }
 
 #[test]
+fn no_hook_reaches_plaz_too() {
+    let f = installed(LOGS, "wiki,plaz");
+    f.setup(&["--scope", "repo", "--no-hook"]);
+    assert_eq!(
+        f.logged(),
+        [
+            "wiki setup --scope repo --no-hook --memory",
+            "plaz setup --scope repo --no-hook"
+        ]
+    );
+    let f = installed(LOGS, "plaz");
+    assert!(f
+        .setup(&["--modules", "plaz", "--scope", "repo", "--no-hook"])
+        .status
+        .success());
+    assert_eq!(f.logged(), ["plaz setup --scope repo --no-hook"]);
+}
+
+#[test]
 fn setup_memory_without_wiki_is_usage() {
     let f = installed(LOGS, "wiki,plaz");
-    for flag in ["--memory", "--no-memory", "--hook", "--no-hook"] {
+    for flag in ["--memory", "--no-memory", "--hook"] {
         let out = f.setup(&["--modules", "plaz", "--scope", "repo", flag]);
         usage(
             &out,

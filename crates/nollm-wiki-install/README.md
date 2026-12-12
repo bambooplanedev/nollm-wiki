@@ -118,7 +118,9 @@ module: `--modules nollm-wiki-install` is a usage error. At a terminal it asks f
 it needs `--yes`, and otherwise changes nothing and exits 2. Removing everything while `wiki` is
 installed also says that projects set up with nollm-wiki-install still name `wiki` in their agent configs and
 need `nollm-wiki-install setup --scope repo --remove` (or `--scope local`) first: before the question at a
-terminal, as the last line otherwise.
+terminal, as the last line otherwise. Removing everything, or `plaz`, while `plaz` is installed also says that
+projects set up with plaz keep its line in `.git/hooks/reference-transaction` and need
+`nollm-wiki-install setup --remove --modules plaz` first.
 
     nollm-wiki-install setup [--modules <MODULES>] [--memory | --no-memory] [--agent <LIST>]
                  [--scope repo|local] [--hook | --no-hook] [--remove] [--yes]
@@ -126,8 +128,8 @@ terminal, as the last line otherwise.
 Runs each chosen module's own `setup` (`~/.nollm-wiki-home/bin/<module> setup …`) in the current
 directory, in the release's order: every chosen module runs, whatever the earlier ones returned.
 Without `--modules` every installed module is set up. `--scope` goes to every module; `--agent`,
-`--hook`/`--no-hook` (the `wiki` module's prompt hook, off by default) and `--memory`/`--no-memory` belong to `wiki` and are a usage error when `wiki` is not
-chosen. Agent memory is on unless `--no-memory` is given (or the release turns it off). `--remove`
+`--hook` (the `wiki` module's prompt hook, off by default) and `--memory`/`--no-memory` belong to `wiki` and are a usage error when `wiki` is not
+chosen. `--no-hook` turns off `wiki`'s prompt hook and `plaz`'s git hook (on by default), and is a usage error when neither is chosen. Agent memory is on unless `--no-memory` is given (or the release turns it off). `--remove`
 undoes each module's setup. Before the first module runs, every chosen module's binary must be in
 `bin/` and executable; with no module installed there is nothing to set up (exit 1). The modules
 write into the project's `.nollm-wiki/`, a folder of its own: setup refuses (exit 1) to run where that

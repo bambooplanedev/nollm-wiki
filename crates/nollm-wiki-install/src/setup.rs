@@ -78,12 +78,16 @@ pub(super) fn setup(a: SetupArgs) -> Result<()> {
     };
     let chosen: Vec<&String> = installed.iter().filter(|n| wanted.contains(n)).collect();
     let wiki = chosen.iter().any(|n| *n == "wiki");
+    let plaz = chosen.iter().any(|n| *n == "plaz");
+    if a.no_hook && !wiki && !plaz {
+        let why = "--no-hook applies to wiki and plaz, neither of which is chosen";
+        return Err(Usage(why.into()).into());
+    }
     for (given, flag) in [
         (a.memory, "--memory"),
         (a.no_memory, "--no-memory"),
         (a.agent.is_some(), "--agent"),
         (a.hook, "--hook"),
-        (a.no_hook, "--no-hook"),
     ] {
         if given && !wiki {
             let why = format!("{flag} applies to wiki, which is not chosen");
@@ -153,7 +157,7 @@ pub(super) fn setup(a: SetupArgs) -> Result<()> {
         if is_wiki && a.hook {
             args.push("--hook");
         }
-        if is_wiki && a.no_hook {
+        if a.no_hook && (is_wiki || name == "plaz") {
             args.push("--no-hook");
         }
         if is_wiki {

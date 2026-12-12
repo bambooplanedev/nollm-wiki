@@ -495,6 +495,9 @@ fn update_with_nothing_installed_creates_nothing() {
     assert!(!home.exists());
 }
 
+const PLAZ_LINE: &str = "projects set up with plaz keep its line in .git/hooks/reference-transaction (it does nothing once plaz is gone): \
+             run \"nollm-wiki-install setup --remove --modules plaz\" in each first";
+
 #[test]
 fn remove_modules_drops_only_those() {
     let (t, base, home) = installed();
@@ -503,7 +506,7 @@ fn remove_modules_drops_only_those() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", stderr(&out));
-    assert_eq!(lines(&out), ["removed plaz"]);
+    assert_eq!(lines(&out), ["removed plaz", PLAZ_LINE]);
     assert!(!home.join("bin/plaz").exists());
     assert_binary(&home, "wiki", WIKI);
     assert_binary(&home, "nollm-wiki-install", NOLLM_WIKI_BYTES);
@@ -549,7 +552,8 @@ fn remove_everything_leaves_foreign_files() {
             "removed wiki",
             "removed nollm-wiki-install",
             "projects set up with nollm-wiki-install still name \"wiki\" in their agent configs: run \"nollm-wiki-install \
-             setup --scope repo --remove\" (or local) in each first"
+             setup --scope repo --remove\" (or local) in each first",
+            PLAZ_LINE
         ]
     );
     let left: Vec<_> = snapshot(&home).into_keys().collect();
@@ -576,7 +580,10 @@ fn remove_without_wiki_says_nothing_of_projects() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", stderr(&out));
-    assert_eq!(lines(&out), ["removed plaz", "removed nollm-wiki-install"]);
+    assert_eq!(
+        lines(&out),
+        ["removed plaz", "removed nollm-wiki-install", PLAZ_LINE]
+    );
 }
 
 #[test]
