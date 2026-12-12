@@ -1,7 +1,7 @@
 //! The outline of a flow: its chart as a nested list, above the chart.
 
-use crate::chart::{in_line, note_text, undrawn};
-use crate::model::{Comment, Flow, NotDrawn, Project, Step};
+use crate::chart::{note_text, undrawn, walk};
+use crate::model::{Arm, Comment, Flow, NotDrawn, Project, Step, Target};
 use crate::names::Names;
 use crate::render::{call_target, inline_code};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,12 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The **Outline** of `flow`, in the file at `path`: one item per step the
 /// chart draws, two spaces deeper per level, then a blank line.
 pub(crate) fn outline(p: &Project, names: &Names, path: &str, flow: &Flow) -> String {
+    let (in_line, fell) = walk(flow);
     let mut o = Outline {
         p,
         names,
         path,
         undrawn: undrawn(flow),
-        in_line: in_line(flow),
+        in_line,
+        fell,
         out: String::new(),
     };
     o.steps(&flow.steps, 0);
@@ -29,8 +31,10 @@ struct Outline<'a> {
     names: &'a Names,
     path: &'a str,
     undrawn: BTreeMap<(usize, usize), NotDrawn>,
-    /// The steps the chart draws with no node of their own (`in_line`).
+    /// The steps the chart draws with no node of their own (`walk`).
     in_line: BTreeSet<*const Step>,
+    /// The arms the chart joins to the next arm's body (`walk`).
+    fell: BTreeSet<*const Arm>,
     out: String,
 }
 
@@ -69,12 +73,25 @@ impl Outline<'_> {
                     }
                     None => d,
                 };
-                for a in arms {
+                let text = |a: &Arm| a.cond.as_deref().map_or("else".into(), inline_code);
+                for (i, a) in arms.iter().enumerate() {
                     self.steps(&a.pre, d);
-                    self.item(d, &a.cond.as_deref().map_or("else".into(), inline_code));
+                    // With no head, every arm after the first hangs off the
+                    // `no` of the one before: an `else if`.
+                    let item = match &a.cond {
+                        Some(c) if head.is_none() && i > 0 => format!("else if {}", inline_code(c)),
+                        _ => text(a),
+                    };
+                    self.item(d, &item);
                     self.comment(d + 1, a.comment.as_ref());
                     self.steps(&a.body, d + 1);
                     self.steps(&a.after, d + 1);
+                    if let Some(next) = arms
+                        .get(i + 1)
+                        .filter(|_| self.fell.contains(&std::ptr::from_ref(a)))
+                    {
+                        self.item(d + 1, &format!("falls through to {}", text(next)));
+                    }
                 }
             }
             Step::Loop {
@@ -84,15 +101,41 @@ impl Outline<'_> {
                 body,
                 post,
                 orelse,
+                test_after,
+                once,
+                endless,
                 ..
             } => {
-                self.steps(pre, d);
-                self.item(d, &format!("loop {}", inline_code(header)));
-                self.comment(d + 1, comment.as_ref());
-                self.steps(body, d + 1);
-                self.steps(post, d + 1);
+                let header = inline_code(header);
+                if *test_after {
+                    // The chart runs the body, then `post`, then the
+                    // header's calls and its test.
+                    let what = if *once {
+                        "run once"
+                    } else {
+                        "loop, body first"
+                    };
+                    self.item(d, &format!("{what}: {header}"));
+                    self.comment(d + 1, comment.as_ref());
+                    self.steps(body, d + 1);
+                    self.steps(post, d + 1);
+                    self.steps(pre, d + 1);
+                } else {
+                    self.steps(pre, d);
+                    self.item(d, &format!("loop {header}"));
+                    self.comment(d + 1, comment.as_ref());
+                    self.steps(body, d + 1);
+                    self.steps(post, d + 1);
+                }
                 if !orelse.is_empty() {
-                    self.item(d, "loop else");
+                    self.item(
+                        d,
+                        if *endless {
+                            "else, never run"
+                        } else {
+                            "loop else"
+                        },
+                    );
                     self.steps(orelse, d + 1);
                 }
             }
@@ -100,6 +143,10 @@ impl Outline<'_> {
             Step::Call(c) => {
                 let to = call_target(self.p, self.names, c);
                 self.item(d, &format!("call {} → {to}", inline_code(&c.text)));
+                // The chart draws an end node after it.
+                if c.ends && c.target != Target::Hidden {
+                    self.item(d + 1, "ends the function");
+                }
             }
             Step::Exit { text, .. } => self.item(d, &format!("exit {}", inline_code(text))),
             Step::Nested { name, flow, .. } => {
@@ -121,7 +168,7 @@ impl Outline<'_> {
 mod tests {
     use super::*;
     use crate::flow::testutil::{arm, branch, call, exit, flow_of, looping};
-    use crate::model::{ExitKind, Step, Target};
+    use crate::model::{Arm, ExitKind, Local, Step, Target};
 
     /// The outline of `steps` in an empty project.
     fn outline_of(steps: Vec<Step>) -> String {
@@ -140,10 +187,7 @@ mod tests {
             .map(|i| arm(Some(&format!("x == {i}")), vec![call("g")], false))
             .collect();
         let text = outline_of(vec![branch(arms, false)]);
-        assert_eq!(
-            text.lines().filter(|l| l.starts_with("- `x == ")).count(),
-            131
-        );
+        assert_eq!(text.lines().filter(|l| l.contains("`x == ")).count(), 131);
         assert!(
             !text.lines().any(|l| l.starts_with("    ")),
             "no arm nests under another"
@@ -313,6 +357,166 @@ mod tests {
         assert_eq!(
             items(vec![branch(vec![k], false)]),
             [format!("- {B}"), "- `k`".to_string(), format!("  - {A}")]
+        );
+    }
+
+    fn headed(head: &str, arms: Vec<Arm>) -> Step {
+        Step::Branch {
+            head: Some(head.to_string()),
+            line: 1,
+            arms,
+            exhaustive: false,
+            breakable: true,
+            unseen: false,
+        }
+    }
+
+    #[test]
+    fn a_chain_reads_else_if_and_a_separate_if_does_not() {
+        let chain = branch(
+            vec![
+                arm(Some("a"), vec![call("a")], false),
+                arm(Some("b"), vec![call("b")], false),
+                arm(None, vec![], false),
+            ],
+            false,
+        );
+        let apart = branch(vec![arm(Some("c"), vec![], false)], false);
+        let matched = headed(
+            "match x",
+            vec![arm(Some("1"), vec![], false), arm(Some("2"), vec![], false)],
+        );
+        assert_eq!(
+            items(vec![chain, apart, matched]),
+            [
+                "- `a`",
+                &format!("  - {A}"),
+                "- else if `b`",
+                &format!("  - {B}"),
+                "- else",
+                "- `c`",
+                "- `match x`",
+                "  - `1`",
+                "  - `2`",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_arm_that_falls_off_its_end_says_where_it_goes() {
+        let arms = vec![
+            arm(Some("case 3:"), vec![call("a")], true),
+            arm(Some("case 4:"), vec![exit(ExitKind::Return)], true),
+            arm(Some("case 5:"), vec![call("b")], false),
+        ];
+        assert_eq!(
+            items(vec![headed("switch (x)", arms)]),
+            [
+                "- `switch (x)`",
+                "  - `case 3:`",
+                &format!("    - {A}"),
+                "    - falls through to `case 4:`",
+                "  - `case 4:`",
+                "    - exit `exit`",
+                "  - `case 5:`",
+                &format!("    - {B}"),
+            ]
+        );
+    }
+
+    fn loop_with(
+        f: impl FnOnce(&mut bool, &mut bool, &mut bool, &mut Vec<Step>, &mut Vec<Step>),
+    ) -> Step {
+        let mut lp = looping("while (go)", vec![call("a")], vec![], false);
+        if let Step::Loop {
+            test_after,
+            once,
+            endless,
+            pre,
+            orelse,
+            ..
+        } = &mut lp
+        {
+            f(test_after, once, endless, pre, orelse);
+        }
+        lp
+    }
+
+    #[test]
+    fn a_loop_tested_after_its_body_lists_the_body_first() {
+        let lp = loop_with(|after, _, _, pre, _| {
+            *after = true;
+            *pre = vec![call("b")];
+        });
+        assert_eq!(
+            items(vec![lp]),
+            [
+                "- loop, body first: `while (go)`",
+                &format!("  - {A}"),
+                &format!("  - {B}"),
+            ]
+        );
+        let once = loop_with(|after, once, _, _, _| (*after, *once) = (true, true));
+        assert_eq!(
+            items(vec![once]),
+            ["- run once: `while (go)`", &format!("  - {A}")]
+        );
+    }
+
+    #[test]
+    fn the_else_of_an_endless_loop_is_never_run() {
+        let lp = loop_with(|_, _, endless, _, orelse| {
+            *endless = true;
+            *orelse = vec![call("b")];
+        });
+        assert_eq!(
+            items(vec![lp]),
+            [
+                "- loop `while (go)`",
+                &format!("  - {A}"),
+                "- else, never run",
+                &format!("  - {B}"),
+            ]
+        );
+    }
+
+    /// `call(name)` with its call changed by `f`.
+    fn call_with(name: &str, f: impl FnOnce(&mut crate::model::MapCall)) -> Step {
+        let mut s = call(name);
+        if let Step::Call(c) = &mut s {
+            f(c);
+        }
+        s
+    }
+
+    #[test]
+    fn a_call_that_never_returns_ends_the_function() {
+        let steps = vec![
+            call_with("a", |c| (c.ends, c.target) = (true, Target::Outside)),
+            call_with("b", |c| c.ends = true),
+        ];
+        assert_eq!(
+            items(steps),
+            [
+                "- call `a()` → outside the project",
+                "  - ends the function",
+                &format!("- {B}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_local_call_names_what_it_calls_drawn_or_not() {
+        let s = call_with("c", |c| {
+            c.local = Some(Local {
+                name: "c".to_string(),
+                what: "closure",
+                at: 0..0,
+            });
+        });
+        assert_eq!(
+            items(vec![s]),
+            ["- call `c()` → the closure `c` nested in this function"]
         );
     }
 }

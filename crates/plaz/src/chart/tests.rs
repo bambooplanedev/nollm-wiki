@@ -396,6 +396,16 @@ fn a_chart_over_the_cap_is_one_line() {
 }
 
 #[test]
+fn a_chart_over_the_cap_counts_its_decisions() {
+    // start + 25 diamonds + end
+    let ifs = (0..25).map(|i| branch(vec![arm(Some(&format!("x == {i}")), vec![], false)], false));
+    assert_eq!(
+        chart("f", "a.rs", &flow_of(ifs.collect())),
+        "chart not drawn: 25 decisions, 27 nodes; read the outline\n"
+    );
+}
+
+#[test]
 fn a_chart_names_its_function() {
     let text = chart("A::f<T>", "a.rs", &flow_of(vec![]));
     assert!(

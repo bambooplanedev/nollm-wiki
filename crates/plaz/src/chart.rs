@@ -75,6 +75,9 @@ struct Chart<'a> {
     /// unseen branch whose arms run on the path, a `finally` a path falls
     /// into.
     in_line: BTreeSet<*const Step>,
+    /// The arms whose body falls off its end into the next arm's, by
+    /// their address.
+    fell: BTreeSet<*const Arm>,
 }
 
 /// A node holding consecutive calls of one form that links nowhere.
@@ -409,10 +412,19 @@ impl Chart<'_> {
             undrawn: self.undrawn,
             run: None,
             in_line: BTreeSet::new(),
+            fell: BTreeSet::new(),
         };
         let closed = (arms.iter()).all(|a| scratch.steps(&a.body, vec![(0, None)]).1.is_empty());
         self.closed.borrow_mut().insert(arms.as_ptr(), closed);
         closed
+    }
+
+    /// Records `a` as falling into the next arm when its `ends` are open
+    /// and a `next` arm follows.
+    fn falls(&mut self, a: &Arm, ends: &Ends, next: bool) {
+        if next && !ends.is_empty() {
+            self.fell.insert(a);
+        }
     }
 
     /// A branch: a diamond per arm, the open ends of every arm joined.
@@ -438,7 +450,7 @@ impl Chart<'_> {
         let mut out = Vec::new();
         // The open ends of a falling arm, to join the next body.
         let mut fell = Vec::new();
-        for a in arms {
+        for (i, a) in arms.iter().enumerate() {
             let (_, at) = self.steps(&a.pre, no);
             no = if let Some(cond) = &a.cond {
                 let d = self.node(("{", "}"), cond, &at);
@@ -448,6 +460,7 @@ impl Chart<'_> {
                 let ends = self.steps(&a.after, ends).1;
                 fell = Vec::new();
                 if a.falls {
+                    self.falls(a, &ends, i + 1 < arms.len());
                     fell = ends;
                 } else {
                     out.extend(ends);
@@ -460,6 +473,7 @@ impl Chart<'_> {
                 let (entry, ends) = self.steps(&a.body, from);
                 let ends = self.steps(&a.after, ends).1;
                 if a.falls {
+                    self.falls(a, &ends, i + 1 < arms.len());
                     fell = ends;
                 } else {
                     out.extend(ends);
@@ -557,17 +571,20 @@ fn draw<'a>(
         undrawn,
         run: None,
         in_line: BTreeSet::new(),
+        fell: BTreeSet::new(),
     };
     c.flow(name, &flow.steps);
     c
 }
 
-/// The steps of `flow` its chart draws with no node of their own, by
-/// their address: an unseen branch whose arms' bodies run on the path, a
-/// `finally` a path falls into.
-pub(crate) fn in_line(flow: &Flow) -> BTreeSet<*const Step> {
+/// What the chart of `flow` draws that its steps do not say, by address:
+/// the steps drawn with no node of their own (an unseen branch whose arms'
+/// bodies run on the path, a `finally` a path falls into), and the arms
+/// whose body falls off its end into the next arm's.
+pub(crate) fn walk(flow: &Flow) -> (BTreeSet<*const Step>, BTreeSet<*const Arm>) {
     let (closed, undrawn) = (RefCell::new(BTreeMap::new()), undrawn(flow));
-    draw("", "", flow, &closed, &undrawn).in_line
+    let c = draw("", "", flow, &closed, &undrawn);
+    (c.in_line, c.fell)
 }
 
 /// The most nodes a chart draws: measured in Obsidian (docs/open-questions.md).

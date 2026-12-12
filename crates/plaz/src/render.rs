@@ -273,7 +273,7 @@ pub(crate) fn call_target(p: &Project, names: &Names, c: &MapCall) -> String {
     let link = |f: &FnId| link(p, names, f);
     if let Some(l) = &c.local {
         return format!(
-            "the {} {}, drawn in this chart",
+            "the {} {} nested in this function",
             l.what,
             inline_code(&l.name)
         );

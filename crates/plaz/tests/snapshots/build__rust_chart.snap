@@ -16,7 +16,7 @@ Locals: `i`, `n`, `y`
   - call `cb()` → target not visible
   - exit `return 0`
 - call `g(x)` → outside the project
-- `let Some(y) = g(x)`
+- else if `let Some(y) = g(x)`
   - call `h(y)` → outside the project
 - else
   - call `k()` → outside the project

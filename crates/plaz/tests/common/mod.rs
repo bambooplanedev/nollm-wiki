@@ -109,3 +109,14 @@ pub fn node_labels(block: &str) -> Vec<String> {
         .map(|l| l.split('"').nth(1).unwrap_or("").to_string())
         .collect()
 }
+
+/// The items under `**Outline**` inside `## {anchor}`, indent kept.
+pub fn outline(page: &str, anchor: &str) -> Vec<String> {
+    fn_block(page, anchor)
+        .lines()
+        .skip_while(|l| *l != "**Outline**")
+        .skip(1)
+        .take_while(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect()
+}

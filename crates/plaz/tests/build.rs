@@ -91,7 +91,7 @@ fn a_closure_calling_an_outer_parameter_is_hidden_even_when_a_project_function_s
         calls,
         [
             "`cb()` L4 → target not visible",
-            "`run()` L6 → the closure `run`, drawn in this chart"
+            "`run()` L6 → the closure `run` nested in this function"
         ]
     );
 }
@@ -141,10 +141,10 @@ fn closures_and_nested_functions_are_linked_to_the_calls_that_take_or_call_them(
         [
             "`v.sort_by_key(fits)` L6 → outside the project",
             "`w.retain(|x| { if *x > 2 { return true; } false })` L7 → outside the project",
-            "`fits(1)` L11 → the closure `fits`, drawn in this chart",
+            "`fits(1)` L11 → the closure `fits` nested in this function",
             // Calling itself: no edge from inside its subgraph to it.
-            "`tidy(n - 1)` L12 → the nested function `tidy`, drawn in this chart",
-            "`tidy(2)` L13 → the nested function `tidy`, drawn in this chart",
+            "`tidy(n - 1)` L12 → the nested function `tidy` nested in this function",
+            "`tidy(2)` L13 → the nested function `tidy` nested in this function",
         ]
     );
     assert!(
@@ -191,7 +191,7 @@ fn a_python_nested_def_is_linked_to_the_calls_that_take_or_call_it() {
         [
             "`filter(keep, rows)` L6 → outside the project",
             "`list(filter(keep, rows))` L6 → outside the project",
-            "`keep(1)` L7 → the nested function `keep`, drawn in this chart",
+            "`keep(1)` L7 → the nested function `keep` nested in this function",
         ]
     );
 }
@@ -928,9 +928,9 @@ fn an_item_declared_in_a_body_hides_the_files_item_of_that_name() {
     assert_eq!(
         calls_of(&files, "f"),
         [
-            "`helper()` L9 → the nested function `helper`, drawn in this chart",
+            "`helper()` L9 → the nested function `helper` nested in this function",
             "`S::new()` L10 → one of: [[map/src/a_rs#s_new|S::new]], or outside the project",
-            "`helper()` L12 → the nested function `helper`, drawn in this chart",
+            "`helper()` L12 → the nested function `helper` nested in this function",
         ]
     );
     assert_eq!(
@@ -2141,7 +2141,7 @@ fn python_calls_to_parameters_are_hidden_and_to_nested_defs_local() {
     );
     assert_eq!(
         common::fn_section(&page, "outer", "Calls"),
-        ["`inner(x)` L7 → the nested function `inner`, drawn in this chart"]
+        ["`inner(x)` L7 → the nested function `inner` nested in this function"]
     );
 }
 
@@ -3653,7 +3653,7 @@ fn a_let_mut_closure_is_not_linked() {
     );
     assert_eq!(
         call_line(&page, "keep", "pick(n)"),
-        "`pick(n)` L9 → the closure `pick`, drawn in this chart"
+        "`pick(n)` L9 → the closure `pick` nested in this function"
     );
 }
 
@@ -3664,7 +3664,7 @@ fn a_let_mut_closure_with_no_declared_type_is_linked() {
     let (_d, vault) = common::built(&[("src/a.rs", src)]);
     assert_eq!(
         call_line(&common::map_page(&vault, "map/src/a_rs"), "count", "add(n)"),
-        "`add(n)` L4 → the closure `add`, drawn in this chart"
+        "`add(n)` L4 → the closure `add` nested in this function"
     );
 }
 
@@ -3690,7 +3690,7 @@ fn a_python_nested_def_and_an_import_of_one_name_are_two_bindings() {
     );
     assert_eq!(
         call_line(&page, "plain", "pager(doc)"),
-        "`pager(doc)` L16 → the nested function `pager`, drawn in this chart"
+        "`pager(doc)` L16 → the nested function `pager` nested in this function"
     );
 }
 
@@ -3765,4 +3765,35 @@ fn index_lines_past_the_cap_keep_their_level_and_order() {
         mark(16)
     );
     assert_eq!(lines[17], also);
+}
+
+#[test]
+fn a_python_outline_tells_elif_and_except_from_a_separate_if() {
+    let src = "def f(a, b, c):\n    if a:\n        x()\n    elif b:\n        y()\n    if c:\n        z()\n    try:\n        x()\n    except ValueError:\n        y()\n";
+    let (_d, vault) = common::built(&[("app/m.py", src)]);
+    let out = common::outline(&common::map_page(&vault, "map/app/m_py"), "f");
+    let tops: Vec<&str> = out
+        .iter()
+        .filter(|l| l.starts_with("- "))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        tops,
+        [
+            "- `a`",
+            "- else if `b`",
+            "- `c`",
+            "- `try`",
+            "- else if `except ValueError`"
+        ],
+        "{out:#?}"
+    );
+}
+
+#[test]
+fn a_python_endless_loop_else_is_never_run() {
+    let src = "def f():\n    while True:\n        x()\n    else:\n        y()\n";
+    let (_d, vault) = common::built(&[("app/m.py", src)]);
+    let out = common::outline(&common::map_page(&vault, "map/app/m_py"), "f");
+    assert!(out.contains(&"- else, never run".to_string()), "{out:#?}");
 }
