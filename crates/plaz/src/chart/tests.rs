@@ -415,3 +415,194 @@ fn a_chart_names_its_function() {
     let text = chart("a\r\nb", "a.rs", &flow_of(vec![]));
     assert!(text.contains("    accTitle: a  b\n"), "{text}");
 }
+
+/// The node, edge, class and subgraph lines of `text`, trimmed.
+fn body_lines(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|l| {
+            l.starts_with("    ")
+                && !l.starts_with("    accTitle")
+                && !l.starts_with("    classDef")
+        })
+        .map(|l| l.trim().to_string())
+        .collect()
+}
+
+/// A certain call `name()` at bytes `i..i + 1`.
+fn sure(name: &str, i: usize) -> Step {
+    let target = Target::Resolved(FnId {
+        path: "a.rs".into(),
+        item: 0,
+    });
+    at(&format!("{name}()"), i..i + 1, target, CallVia::Bare)
+}
+
+#[test]
+fn marks_are_in_the_node_text() {
+    let mut l = looping("go", vec![], Vec::new(), false);
+    if let Step::Loop { line, .. } = &mut l {
+        *line = 2;
+    }
+    let steps = vec![
+        branch(
+            vec![
+                arm(Some("x"), vec![call("g")], false),
+                arm(None, vec![exit(ExitKind::Return)], false),
+            ],
+            false,
+        ),
+        l,
+    ];
+    let marks = Marks {
+        added: BTreeSet::from([(1, "x".to_string()), (1, "exit".to_string())]),
+        changed: BTreeSet::from([(2, "go".to_string())]),
+        removed: vec!["y > 2".to_string()],
+        ..Marks::default()
+    };
+    let text = change_chart("f", "a.rs", &flow_of(steps), &marks).unwrap();
+    let lines = body_lines(&text);
+    for want in [
+        "n1{\"+ x\"}",
+        "class n1 added",
+        "n3([\"+ exit\"])",
+        "class n3 added",
+        "n4{\"~ go\"}",
+        "class n4 changed",
+        "subgraph removed [\"removed\"]",
+        "n7[\"− y #gt; 2\"]:::removed",
+        "end",
+    ] {
+        assert!(lines.contains(&want.to_string()), "{want} not in {lines:?}");
+    }
+    assert!(
+        text.starts_with("```mermaid\nflowchart TD\n    accTitle: f\n"),
+        "{text}"
+    );
+    for def in [
+        "classDef added stroke-width:3px\n",
+        "classDef changed stroke-width:3px,stroke-dasharray: 6 3\n",
+        "classDef removed stroke-dasharray: 2 2,color:#666\n",
+    ] {
+        assert!(text.contains(def), "{def} not in {text}");
+    }
+}
+
+#[test]
+fn a_mark_class_is_declared_only_when_used() {
+    let marks = Marks {
+        calls_added: BTreeSet::from([(1, 2)]),
+        ..Marks::default()
+    };
+    let text = change_chart("f", "a.rs", &flow_of(vec![sure("g", 1)]), &marks).unwrap();
+    assert!(text.contains("classDef added"), "{text}");
+    assert!(
+        !text.contains("classDef changed") && !text.contains("classDef removed"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_marked_call_does_not_join_a_run() {
+    let steps = (0..3)
+        .map(|i| at(&format!("g{i}()"), i..i + 1, Target::Hidden, CallVia::Bare))
+        .collect();
+    let marks = Marks {
+        calls_changed: BTreeSet::from([(1, 2)]),
+        ..Marks::default()
+    };
+    let lines = body_lines(&change_chart("f", "a.rs", &flow_of(steps), &marks).unwrap());
+    assert_eq!(
+        lines[1..8],
+        [
+            "n1>\"g0()\"]:::hidden",
+            "n0 --> n1",
+            "n2>\"~ g1()\"]:::hidden",
+            "class n2 changed",
+            "n1 --> n2",
+            "n3>\"g2()\"]:::hidden",
+            "n2 --> n3",
+        ]
+    );
+}
+
+#[test]
+fn the_region_keeps_marks_their_decisions_and_neighbours() {
+    let mut steps: Vec<Step> = (0..20).map(|i| sure(&format!("r{i}"), i)).collect();
+    steps.push(branch(
+        vec![arm(Some("c"), vec![sure("m", 100)], false)],
+        false,
+    ));
+    steps.extend((0..20).map(|i| sure(&format!("s{i}"), 200 + i)));
+    let marks = Marks {
+        calls_added: BTreeSet::from([(100, 101)]),
+        ..Marks::default()
+    };
+    let text = change_chart("f", "a.rs", &flow_of(steps), &marks).unwrap();
+    assert_eq!(
+        body_lines(&text),
+        [
+            "n0[\"…\"]",
+            "n20[\"r19()\"]",
+            "n0 --> n20",
+            "n21{\"c\"}",
+            "n20 --> n21",
+            "n22[\"+ m()\"]",
+            "class n22 added",
+            "n21 -->|yes| n22",
+            "n23[\"s0()\"]",
+            "n22 --> n23",
+            "n21 -->|no| n23",
+            "n24[\"…\"]",
+            "n23 --> n24",
+        ]
+    );
+}
+
+#[test]
+fn over_the_cap_the_region_is_drawn_and_past_it_nothing() {
+    let flow = flow_of(
+        (0..MAX_NODES + 10)
+            .map(|i| sure(&format!("r{i}"), i))
+            .collect(),
+    );
+    let one = Marks {
+        calls_changed: BTreeSet::from([(15, 16)]),
+        ..Marks::default()
+    };
+    let text = change_chart("f", "a.rs", &flow, &one).unwrap();
+    assert!(
+        text.starts_with("```mermaid\nflowchart TD\n    accTitle: f\n"),
+        "{text}"
+    );
+    assert_eq!(text.matches("[\"…\"]").count(), 2, "{text}");
+    let all = Marks {
+        calls_changed: (0..MAX_NODES + 10).map(|i| (i, i + 1)).collect(),
+        ..Marks::default()
+    };
+    assert_eq!(change_chart("f", "a.rs", &flow, &all), None);
+}
+
+#[test]
+fn a_decision_chain_holds_a_test_after_loop_and_the_arms_before() {
+    // `go` is tested after its body: the marked call is still under it.
+    // Neither `a` nor `go` is a neighbour of `m`.
+    let body = vec![sure("p", 90), sure("m", 100), sure("q", 110)];
+    let lp = looping("go", body, Vec::new(), true);
+    let mut steps: Vec<Step> = (0..12).map(|i| sure(&format!("r{i}"), i)).collect();
+    steps.push(branch(
+        vec![
+            arm(Some("a"), vec![sure("x", 50)], false),
+            arm(None, vec![lp], false),
+        ],
+        false,
+    ));
+    steps.extend((0..12).map(|i| sure(&format!("s{i}"), 200 + i)));
+    let marks = Marks {
+        calls_added: BTreeSet::from([(100, 101)]),
+        ..Marks::default()
+    };
+    let lines = body_lines(&change_chart("f", "a.rs", &flow_of(steps), &marks).unwrap());
+    for want in ["n13{\"a\"}", "n18{\"go\"}"] {
+        assert!(lines.contains(&want.to_string()), "{want} not in {lines:?}");
+    }
+}

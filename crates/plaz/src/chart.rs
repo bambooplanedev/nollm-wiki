@@ -47,9 +47,44 @@ struct Scope {
     continues: Ends,
 }
 
+/// What a change chart marks, by what the walk meets: decisions and exits by
+/// (line, text), calls by bytes. A line can hold two equal texts: both are marked.
+#[derive(Default)]
+pub(crate) struct Marks {
+    /// Decisions and exits added: "+ ".
+    pub added: BTreeSet<(usize, String)>,
+    /// Decisions whose text was edited: "~ ".
+    pub changed: BTreeSet<(usize, String)>,
+    pub calls_added: BTreeSet<(usize, usize)>,
+    /// Calls whose target changed: "~ ".
+    pub calls_changed: BTreeSet<(usize, usize)>,
+    /// The texts of the decisions, exits and calls removed: "− " nodes, in
+    /// list order.
+    pub removed: Vec<String>,
+}
+
+/// What a chart line draws.
+#[derive(Clone, Debug, PartialEq)]
+enum Item {
+    /// A node, the decisions above it (the diamonds of the arms and the
+    /// loop headers it runs under), and whether it is marked.
+    Node {
+        id: usize,
+        chain: Vec<usize>,
+        marked: bool,
+    },
+    /// The mark class of a node.
+    Class(usize),
+    /// An edge between two nodes or a node and a subgraph.
+    Edge(usize, usize),
+    /// A subgraph opens; `Close` ends the innermost.
+    Open(usize),
+    Close,
+}
+
 struct Chart<'a> {
     path: &'a str,
-    lines: Vec<String>,
+    lines: Vec<(Item, String)>,
     next: usize,
     /// Node lines drawn (subgraph lines not counted) and the diamonds among them.
     nodes: usize,
@@ -78,6 +113,11 @@ struct Chart<'a> {
     /// The arms whose body falls off its end into the next arm's, by
     /// their address.
     fell: BTreeSet<*const Arm>,
+    marks: &'a Marks,
+    /// The decisions around the step being drawn.
+    above: Vec<usize>,
+    /// The mark classes drawn.
+    used: BTreeSet<&'static str>,
 }
 
 /// A node holding consecutive calls of one form that links nowhere.
@@ -97,7 +137,33 @@ fn node_line(id: usize, (open, close): (&str, &str), text: &str) -> String {
     format!("    n{id}{open}\"{}\"{close}", mermaid_label(text))
 }
 
-impl Chart<'_> {
+impl<'a> Chart<'a> {
+    fn new(
+        path: &'a str,
+        closed: &'a RefCell<BTreeMap<*const Arm, bool>>,
+        undrawn: &'a BTreeMap<(usize, usize), NotDrawn>,
+        marks: &'a Marks,
+    ) -> Self {
+        Chart {
+            path,
+            lines: Vec::new(),
+            next: 0,
+            nodes: 0,
+            decisions: 0,
+            loops: Vec::new(),
+            branches: Vec::new(),
+            closed,
+            placed: BTreeMap::new(),
+            undrawn,
+            run: None,
+            in_line: BTreeSet::new(),
+            fell: BTreeSet::new(),
+            marks,
+            above: Vec::new(),
+            used: BTreeSet::new(),
+        }
+    }
+
     fn id(&mut self) -> usize {
         self.next += 1;
         self.next - 1
@@ -106,21 +172,67 @@ impl Chart<'_> {
     /// A node of `shape` (its opening and closing delimiters) labelled
     /// `text`, with an edge from each of `from`.
     fn node(&mut self, shape: (&str, &str), text: &str, from: &[(usize, Option<&str>)]) -> usize {
+        self.marked(shape, text, None, from)
+    }
+
+    /// `node`, its text after the sign of `mark` and its class `mark`.
+    fn marked(
+        &mut self,
+        shape: (&str, &str),
+        text: &str,
+        mark: Option<&'static str>,
+        from: &[(usize, Option<&str>)],
+    ) -> usize {
         let id = self.id();
         self.nodes += 1;
         self.decisions += usize::from(shape == ("{", "}"));
-        self.lines.push(node_line(id, shape, text));
+        let sign = match mark {
+            Some("added") => "+ ",
+            Some(_) => "~ ",
+            None => "",
+        };
+        let item = Item::Node {
+            id,
+            chain: self.above.clone(),
+            marked: mark.is_some(),
+        };
+        self.lines
+            .push((item, node_line(id, shape, &format!("{sign}{text}"))));
+        if let Some(m) = mark {
+            self.used.insert(m);
+            self.lines
+                .push((Item::Class(id), format!("    class n{id} {m}")));
+        }
         self.edges_to(from, id);
         id
+    }
+
+    /// The mark of the decision or exit `text` at `line`.
+    fn mark(&self, line: usize, text: &str) -> Option<&'static str> {
+        let key = (line, text.to_string());
+        if self.marks.added.contains(&key) {
+            Some("added")
+        } else {
+            self.marks.changed.contains(&key).then_some("changed")
+        }
+    }
+
+    /// A decision node: its mark, and above the steps drawn until `self.above`
+    /// is cut back.
+    fn decision(&mut self, shape: (&str, &str), text: &str, line: usize, from: &Ends) -> usize {
+        let d = self.marked(shape, text, self.mark(line, text), from);
+        self.above.push(d);
+        d
     }
 
     fn edges_to(&mut self, from: &[(usize, Option<&str>)], to: usize) {
         self.run = None;
         for (f, label) in from {
-            self.lines.push(match label {
+            let line = match label {
                 Some(l) => format!("    n{f} -->|{l}| n{to}"),
                 None => format!("    n{f} --> n{to}"),
-            });
+            };
+            self.lines.push((Item::Edge(*f, to), line));
         }
     }
 
@@ -130,7 +242,8 @@ impl Chart<'_> {
             return;
         };
         let id = self.node(("[/", "\\]"), &text, &[]);
-        self.lines.push(format!("    n{at} -.- n{id}"));
+        self.lines
+            .push((Item::Edge(at, id), format!("    n{at} -.- n{id}")));
     }
 
     /// The start node, the steps, and one `end` node joining every path
@@ -151,10 +264,10 @@ impl Chart<'_> {
     /// subgraph's id.
     fn beside(&mut self, name: &str, steps: &[Step]) -> usize {
         let id = self.id();
-        self.lines
-            .push(format!("    subgraph n{id} [\"{}\"]", mermaid_label(name)));
+        let open = format!("    subgraph n{id} [\"{}\"]", mermaid_label(name));
+        self.lines.push((Item::Open(id), open));
         self.flow(name, steps);
-        self.lines.push("    end".to_string());
+        self.lines.push((Item::Close, "    end".to_string()));
         id
     }
 
@@ -163,7 +276,8 @@ impl Chart<'_> {
     fn dotted(&mut self, from: &Range<usize>, label: &str, to: &Range<usize>) {
         let at = |r: &Range<usize>| self.placed.get(&(r.start, r.end)).copied();
         if let (Some(f), Some(t)) = (at(from), at(to)) {
-            self.lines.push(format!("    n{f} -.->|{label}| n{t}"));
+            let line = format!("    n{f} -.->|{label}| n{t}");
+            self.lines.push((Item::Edge(f, t), line));
         }
     }
 
@@ -222,23 +336,29 @@ impl Chart<'_> {
                 // Calls that link nowhere and are not an end of a dotted
                 // edge or an exit join the run of their form before them
                 // on the straight path, one per line.
+                let key = (c.bytes.start, c.bytes.end);
+                let mark = if self.marks.calls_added.contains(&key) {
+                    Some("added")
+                } else {
+                    self.marks.calls_changed.contains(&key).then_some("changed")
+                };
                 let folds = matches!(c.target, Target::Outside | Target::Hidden)
+                    && mark.is_none()
                     && c.local.is_none()
                     && c.takes.is_empty()
                     && !(c.ends && c.target != Target::Hidden);
-                let key = (c.bytes.start, c.bytes.end);
                 if let Some(r) = self.run.as_mut().filter(|r| {
                     folds && r.shape == shape && r.texts.len() < RUN && ends == [(r.id, None)]
                 }) {
                     r.texts.push(c.text.clone());
                     let line = node_line(r.id, shape, &r.texts.join("\n"));
                     let (id, at) = (r.id, r.line);
-                    self.lines[at] = line;
+                    self.lines[at].1 = line;
                     self.placed.insert(key, id);
                     return ends;
                 }
                 let line = self.lines.len();
-                let id = self.node(shape, &c.text, &ends);
+                let id = self.marked(shape, &c.text, mark, &ends);
                 self.placed.insert(key, id);
                 if folds {
                     self.run = Some(Run {
@@ -258,14 +378,15 @@ impl Chart<'_> {
                 }
                 vec![(id, None)]
             }
-            Step::Exit { text, kind, .. } => {
+            Step::Exit { text, kind, line } => {
+                let mark = self.mark(*line, text);
                 match kind {
                     ExitKind::Return => {
-                        self.node(("([", "])"), text, &ends);
+                        self.marked(("([", "])"), text, mark, &ends);
                     }
                     // Outside any loop it is drawn, and ends there.
                     ExitKind::Break(label) => {
-                        let id = self.node(("[", "]"), text, &ends);
+                        let id = self.marked(("[", "]"), text, mark, &ends);
                         let depth = self.loops.len();
                         match self.branches.last_mut() {
                             // An unlabelled `break` with no loop inside
@@ -281,7 +402,7 @@ impl Chart<'_> {
                         }
                     }
                     ExitKind::Continue(label) => {
-                        let id = self.node(("[", "]"), text, &ends);
+                        let id = self.marked(("[", "]"), text, mark, &ends);
                         if let Some(i) = self.target(label.as_ref()) {
                             match self.loops[i].again {
                                 Some(to) => self.edges_to(&[(id, None)], to),
@@ -324,6 +445,7 @@ impl Chart<'_> {
     fn looped(&mut self, s: &Step, ends: Ends, next: bool) -> Ends {
         let Step::Loop {
             header,
+            line,
             comment,
             pre,
             body,
@@ -346,15 +468,25 @@ impl Chart<'_> {
             breaks: Vec::new(),
             continues: Vec::new(),
         };
+        let depth = self.above.len();
         let (d, breaks) = if *test_after {
             // The body runs first; its fall-off and every
             // `continue` go on to `post`, then the header.
             self.loops.push(scope(None));
+            let first = self.lines.len();
             let (entry, back) = self.steps(body, ends);
             let lp = self.loops.pop().unwrap_or_else(|| scope(None));
             let (_, back) = self.steps(post, [back, lp.continues].concat());
             let (test, at) = self.steps(pre, back);
-            let d = self.node(shape, header, &at);
+            let d = self.decision(shape, header, *line, &at);
+            // The body and `post` were drawn before the header above them.
+            for (item, _) in &mut self.lines[first..] {
+                if let Item::Node { id, chain, .. } = item {
+                    if *id != d {
+                        chain.push(d);
+                    }
+                }
+            }
             self.note(comment.as_ref(), d);
             // Each pass starts at the body's first node, else what runs
             // before the test.
@@ -367,7 +499,7 @@ impl Chart<'_> {
             // A header run before every iteration is where each
             // iteration starts.
             let (entry, at) = self.steps(pre, ends);
-            let d = self.node(shape, header, &at);
+            let d = self.decision(shape, header, *line, &at);
             let again = entry.unwrap_or(d);
             self.note(comment.as_ref(), d);
             self.loops.push(scope((post.is_empty()).then_some(again)));
@@ -384,6 +516,7 @@ impl Chart<'_> {
         } else if !orelse.is_empty() {
             self.beside("else, never run", orelse);
         }
+        self.above.truncate(depth);
         if *endless && out.is_empty() && (next || *hidden_exit) {
             // A way out the flow cannot see: code right after
             // the loop would be dead without one, and a macro
@@ -399,21 +532,8 @@ impl Chart<'_> {
         if let Some(&known) = self.closed.borrow().get(&arms.as_ptr()) {
             return known;
         }
-        let mut scratch = Chart {
-            path: self.path,
-            lines: Vec::new(),
-            next: 1,
-            nodes: 0,
-            decisions: 0,
-            loops: Vec::new(),
-            branches: Vec::new(),
-            closed: self.closed,
-            placed: BTreeMap::new(),
-            undrawn: self.undrawn,
-            run: None,
-            in_line: BTreeSet::new(),
-            fell: BTreeSet::new(),
-        };
+        let mut scratch = Chart::new(self.path, self.closed, self.undrawn, self.marks);
+        scratch.next = 1;
         let closed = (arms.iter()).all(|a| scratch.steps(&a.body, vec![(0, None)]).1.is_empty());
         self.closed.borrow_mut().insert(arms.as_ptr(), closed);
         closed
@@ -431,6 +551,7 @@ impl Chart<'_> {
     fn branched(&mut self, s: &Step, ends: Ends) -> Ends {
         let Step::Branch {
             head,
+            line,
             arms,
             exhaustive,
             breakable,
@@ -441,8 +562,9 @@ impl Chart<'_> {
             return ends;
         };
         let mut no = ends;
+        let depth = self.above.len();
         if let Some(h) = head {
-            no = vec![(self.node(("[", "]"), h, &no), None)];
+            no = vec![(self.decision(("[", "]"), h, *line, &no), None)];
         }
         if *breakable {
             self.branches.push((self.loops.len(), Vec::new()));
@@ -453,7 +575,7 @@ impl Chart<'_> {
         for (i, a) in arms.iter().enumerate() {
             let (_, at) = self.steps(&a.pre, no);
             no = if let Some(cond) = &a.cond {
-                let d = self.node(("{", "}"), cond, &at);
+                let d = self.decision(("{", "}"), cond, a.line, &at);
                 self.note(a.comment.as_ref(), d);
                 let from = [vec![(d, Some("yes"))], fell].concat();
                 let (_, ends) = self.steps(&a.body, from);
@@ -484,6 +606,7 @@ impl Chart<'_> {
                 Vec::new()
             };
         }
+        self.above.truncate(depth);
         out.extend(fell);
         if !*exhaustive {
             let way = |(d, l)| (d, if *unseen { Some("exit not drawn") } else { l });
@@ -550,31 +673,99 @@ pub(crate) fn undrawn(flow: &Flow) -> BTreeMap<(usize, usize), NotDrawn> {
     out
 }
 
-/// `flow` drawn as `chart` draws it, before the dotted edges.
+/// `flow` drawn as `chart` draws it with `marks`, before the dotted edges;
+/// the removed group last.
 fn draw<'a>(
     name: &str,
     path: &'a str,
     flow: &Flow,
     closed: &'a RefCell<BTreeMap<*const Arm, bool>>,
     undrawn: &'a BTreeMap<(usize, usize), NotDrawn>,
+    marks: &'a Marks,
 ) -> Chart<'a> {
-    let mut c = Chart {
-        path,
-        lines: Vec::new(),
-        next: 0,
-        nodes: 0,
-        decisions: 0,
-        loops: Vec::new(),
-        branches: Vec::new(),
-        closed,
-        placed: BTreeMap::new(),
-        undrawn,
-        run: None,
-        in_line: BTreeSet::new(),
-        fell: BTreeSet::new(),
-    };
+    let mut c = Chart::new(path, closed, undrawn, marks);
     c.flow(name, &flow.steps);
+    if !marks.removed.is_empty() {
+        let id = c.id();
+        let open = "    subgraph removed [\"removed\"]".to_string();
+        c.lines.push((Item::Open(id), open));
+        for text in &marks.removed {
+            let id = c.id();
+            c.nodes += 1;
+            let line = format!(
+                "    n{id}[\"{}\"]:::removed",
+                mermaid_label(&format!("− {text}"))
+            );
+            let item = Item::Node {
+                id,
+                chain: Vec::new(),
+                marked: true,
+            };
+            c.lines.push((item, line));
+        }
+        c.lines.push((Item::Close, "    end".to_string()));
+        c.used.insert("removed");
+    }
     c
+}
+
+impl Chart<'_> {
+    /// A nested flow is drawn beside the path: dotted edges tie it to the
+    /// calls that take it and to those that call it by name.
+    fn tie(&mut self, flow: &Flow) {
+        // None from a call inside the subgraph: a nested function calling or
+        // passing itself.
+        flow.each_call(&mut |_, call| {
+            let inside =
+                |at: &Range<usize>| at.start <= call.bytes.start && call.bytes.end <= at.end;
+            for at in call.takes.iter().filter(|at| !inside(at)) {
+                self.dotted(at, "passed to", &call.bytes);
+            }
+            if let Some(l) = call.local.as_ref().filter(|l| !inside(&l.at)) {
+                self.dotted(&call.bytes, "calls", &l.at);
+            }
+        });
+    }
+
+    /// The Mermaid text of `lines` (this chart's or its region's) and the
+    /// class definitions it uses.
+    fn body(&self, lines: &[(Item, String)]) -> String {
+        let mut body = String::from("flowchart TD\n");
+        for (_, l) in lines {
+            body.push_str(l);
+            body.push('\n');
+        }
+        body.push_str(
+            "    classDef oneof stroke-dasharray: 5 5\n    classDef hidden stroke-dasharray: 2 2\n",
+        );
+        // Measured in Obsidian: each declaration is applied (docs/open-questions.md).
+        for (class, def) in [
+            ("added", "stroke-width:3px"),
+            ("changed", "stroke-width:3px,stroke-dasharray: 6 3"),
+            ("removed", "stroke-dasharray: 2 2,color:#666"),
+        ] {
+            if self.used.contains(class) {
+                body.push_str(&format!("    classDef {class} {def}\n"));
+            }
+        }
+        body
+    }
+}
+
+/// The number of nodes `lines` draw.
+fn nodes(lines: &[(Item, String)]) -> usize {
+    lines
+        .iter()
+        .filter(|(i, _)| matches!(i, Item::Node { .. }))
+        .count()
+}
+
+/// `body` fenced, named `name`: the accessible title runs to the end of its
+/// line and is counted in no limit.
+fn fenced(name: &str, body: &str) -> String {
+    let title = name.replace(['\r', '\n'], " ");
+    let body = body.replacen('\n', &format!("\n    accTitle: {title}\n"), 1);
+    format!("```mermaid\n{body}```\n")
 }
 
 /// What the chart of `flow` draws that its steps do not say, by address:
@@ -583,7 +774,8 @@ fn draw<'a>(
 /// whose body falls off its end into the next arm's.
 pub(crate) fn walk(flow: &Flow) -> (BTreeSet<*const Step>, BTreeSet<*const Arm>) {
     let (closed, undrawn) = (RefCell::new(BTreeMap::new()), undrawn(flow));
-    let c = draw("", "", flow, &closed, &undrawn);
+    let marks = Marks::default();
+    let c = draw("", "", flow, &closed, &undrawn, &marks);
     (c.in_line, c.fell)
 }
 
@@ -599,38 +791,34 @@ pub(crate) fn readable(nodes: usize, chars: usize) -> bool {
 /// `path`.
 pub(crate) fn chart(name: &str, path: &str, flow: &Flow) -> String {
     let (closed, undrawn) = (RefCell::new(BTreeMap::new()), undrawn(flow));
-    let mut c = draw(name, path, flow, &closed, &undrawn);
-    // A nested flow is drawn beside the path: dotted edges tie it to the
-    // calls that take it and to those that call it by name.
-    // None from a call inside the subgraph: a nested function calling or
-    // passing itself.
-    flow.each_call(&mut |_, call| {
-        let inside = |at: &Range<usize>| at.start <= call.bytes.start && call.bytes.end <= at.end;
-        for at in call.takes.iter().filter(|at| !inside(at)) {
-            c.dotted(at, "passed to", &call.bytes);
-        }
-        if let Some(l) = call.local.as_ref().filter(|l| !inside(&l.at)) {
-            c.dotted(&call.bytes, "calls", &l.at);
-        }
-    });
-    let mut body = String::from("flowchart TD\n");
-    for l in &c.lines {
-        body.push_str(l);
-        body.push('\n');
-    }
-    body.push_str(
-        "    classDef oneof stroke-dasharray: 5 5\n    classDef hidden stroke-dasharray: 2 2\n",
-    );
+    let marks = Marks::default();
+    let mut c = draw(name, path, flow, &closed, &undrawn, &marks);
+    c.tie(flow);
+    let body = c.body(&c.lines);
     if !readable(c.nodes, body.chars().count()) {
         return format!(
             "chart not drawn: {} decisions, {} nodes; read the outline\n",
             c.decisions, c.nodes
         );
     }
-    // The accessible title runs to the end of its line and is counted in no limit.
-    let title = name.replace(['\r', '\n'], " ");
-    let body = body.replacen('\n', &format!("\n    accTitle: {title}\n"), 1);
-    format!("```mermaid\n{body}```\n")
+    fenced(name, &body)
+}
+
+/// The fenced `mermaid` block of `flow` with `marks`: the whole chart when
+/// it is `readable`, else its changed region (`region::region`) when that
+/// is, else `None`.
+#[cfg_attr(not(test), expect(dead_code, reason = "the change pages draw it next"))]
+pub(crate) fn change_chart(name: &str, path: &str, flow: &Flow, marks: &Marks) -> Option<String> {
+    let (closed, undrawn) = (RefCell::new(BTreeMap::new()), undrawn(flow));
+    let mut c = draw(name, path, flow, &closed, &undrawn, marks);
+    c.tie(flow);
+    let whole = c.body(&c.lines);
+    if readable(c.nodes, whole.chars().count()) {
+        return Some(fenced(name, &whole));
+    }
+    let lines = region::region(&c.lines);
+    let body = c.body(&lines);
+    readable(nodes(&lines), body.chars().count()).then(|| fenced(name, &body))
 }
 
 /// The flow's calls by form and its constructs not drawn, nested flows
@@ -713,6 +901,8 @@ pub(crate) fn coverage(flow: &Flow) -> String {
     }
     out
 }
+
+mod region;
 
 #[cfg(test)]
 mod cpp_tests;
