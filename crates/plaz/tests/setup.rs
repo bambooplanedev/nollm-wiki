@@ -550,3 +550,32 @@ fn a_shebang_without_newline_comes_back_byte_exact() {
         assert_eq!(read(&file), old, "{old:?}");
     }
 }
+
+#[test]
+fn removing_takes_plazs_line_out_of_a_disabled_hook_too() {
+    use std::os::unix::fs::PermissionsExt;
+    let off =
+        |f: &Path| std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o644)).unwrap();
+    for args in [&["--remove"][..], &["--scope", "local", "--no-hook"][..]] {
+        // the user's file: bytes come back, mode stays off
+        let d = committed();
+        let file = hook_file(d.path());
+        let old = "#!/bin/sh\necho hi\n";
+        put(&file, old);
+        plaz(d.path(), &["--scope", "local"]);
+        off(&file);
+        let o = plaz(d.path(), args);
+        assert_eq!(o.status.code(), Some(0));
+        assert_eq!(read(&file), old, "{args:?}");
+        assert_eq!(mode(&file), 0o644, "{args:?}");
+        assert!(stdout(&o).contains("hook: "), "{}", stdout(&o));
+
+        // plaz's own file: deleted
+        let d = committed();
+        let file = hook_file(d.path());
+        plaz(d.path(), &["--scope", "local"]);
+        off(&file);
+        plaz(d.path(), args);
+        assert!(!file.exists(), "{args:?}");
+    }
+}

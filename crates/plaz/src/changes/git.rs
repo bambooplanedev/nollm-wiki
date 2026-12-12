@@ -60,7 +60,7 @@ pub(crate) struct Bases {
 /// The commits of `top` to compare; `Err(line)` when there is nothing to
 /// compare at all. Default branch: `refs/remotes/origin/HEAD`'s target
 /// (shown as its last segment), else `main`, else `master`. On it when
-/// HEAD is that branch by name, or a branch at the same commit.
+/// HEAD is that branch by name.
 pub(crate) fn bases(top: &Path) -> Result<Bases, &'static str> {
     git(top, &["rev-parse", "--git-dir"]).ok_or("Not a git repository: nothing to compare.")?;
     let head = git(top, &["rev-parse", "--verify", "-q", "HEAD"])

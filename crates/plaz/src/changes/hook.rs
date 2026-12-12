@@ -80,8 +80,7 @@ fn is_shell(text: &str) -> bool {
 
 /// The text of the hook file (`None`: absent), or why plaz leaves it to
 /// the user: a symlink (it may point into a tracked file), not UTF-8, or
-/// not a shell script (the line would break it), or not executable (the
-/// user disabled it).
+/// not a shell script (the line would break it).
 fn editable(file: &Path) -> Result<Result<Option<String>, &'static str>, Error> {
     match std::fs::symlink_metadata(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Ok(None)),
@@ -95,9 +94,6 @@ fn editable(file: &Path) -> Result<Result<Option<String>, &'static str>, Error> 
     };
     if !is_shell(&text) {
         return Ok(Err("is not a sh script"));
-    }
-    if mode(file)? & 0o100 == 0 {
-        return Ok(Err("is not executable"));
     }
     Ok(Ok(Some(text)))
 }
@@ -172,6 +168,12 @@ pub fn install(source: &Path, exe: &Path) -> Result<Installed, Error> {
             replace(&file, &edited(NEW, Some(&line)), 0o755)?;
             Ok(Installed::Written(file))
         }
+        // a hook the user turned off stays off: install never touches it
+        Ok(Some(_)) if mode(&file)? & 0o100 == 0 => Ok(Installed::Manual {
+            file,
+            why: "is not executable",
+            line,
+        }),
         Ok(Some(old)) => {
             let new = edited(&old, Some(&line));
             if new != old {
