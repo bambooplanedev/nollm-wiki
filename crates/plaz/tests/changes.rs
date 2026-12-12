@@ -172,6 +172,30 @@ fn a_new_branch_at_the_default_commit_has_no_logic_changes() {
 }
 
 #[test]
+fn a_test_only_edit_names_no_file() {
+    let rs = "pub fn f(x: u8) -> u8 {\n    x\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        assert_eq!(super::f(1), 1);\n    }\n}\n";
+    let it = "#[test]\nfn t2() {\n    assert_eq!(1, 1);\n}\n";
+    let py = "def test_g():\n    assert 1 == 1\n";
+    let (_d, repo) = repo(&[
+        ("src/a.rs", rs),
+        ("tests/x.rs", it),
+        ("tests/test_b.py", py),
+    ]);
+    commit(&repo, "one");
+    common::write_files(
+        &repo,
+        &[
+            ("src/a.rs", &rs.replace("f(1), 1", "f(2), 2")),
+            ("tests/x.rs", &it.replace("1, 1", "2, 2")),
+            ("tests/test_b.py", &py.replace("1 == 1", "2 == 2")),
+        ],
+    );
+    commit(&repo, "tests");
+    let (last, _) = pages(&repo);
+    assert!(!last.contains("outside functions"), "{last}");
+}
+
+#[test]
 fn code_outside_functions_names_its_files() {
     let a = format!("pub const N: u8 = 1;\n\n{PLACE_1}");
     let (_d, repo) = repo(&[

@@ -16,7 +16,8 @@ use std::path::Path;
 
 type Facts = BTreeMap<FnKey, FnFacts>;
 
-/// Per file of the map, a hash of its code outside charted functions.
+/// Per file of the map, a hash of its code outside charted functions and
+/// test code.
 type Outside = BTreeMap<String, u64>;
 
 /// The tree of `sha` in `source`, built, with its `Outside`; `None`, with
@@ -55,8 +56,10 @@ fn outside(r: &Resolved, dir: &Path) -> Outside {
     (r.project().files.iter())
         .map(|(path, file)| {
             let text = std::fs::read(dir.join(path)).unwrap_or_default();
-            let fns: Vec<(usize, usize)> = (file.flows.keys())
-                .map(|&i| (file.code.items[i].start_line, file.code.items[i].end_line))
+            // test functions have no flow but are functions all the same
+            let fns: Vec<(usize, usize)> = (file.code.items.iter().enumerate())
+                .filter(|(i, it)| it.test || file.flows.contains_key(i))
+                .map(|(_, it)| (it.start_line, it.end_line))
                 .collect();
             (
                 path.clone(),
