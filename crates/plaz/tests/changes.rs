@@ -244,7 +244,9 @@ fn code_outside_functions_names_its_files() {
     commit(&repo, "both");
     let (last, _) = pages(&repo);
     assert!(
-        last.contains("\n1 function changed\nCode or comments outside functions changed in: `src/a.rs`.\n"),
+        last.contains(
+            "\n1 function changed\nCode or comments outside functions changed in: `src/a.rs`.\n"
+        ),
         "{last}"
     );
 }
