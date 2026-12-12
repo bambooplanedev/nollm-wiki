@@ -1,10 +1,10 @@
 //! The outline of a flow: its chart as a nested list, above the chart.
 
-use crate::chart::{note_text, undrawn};
+use crate::chart::{in_line, note_text, undrawn};
 use crate::model::{Comment, Flow, NotDrawn, Project, Step};
 use crate::names::Names;
 use crate::render::{call_target, inline_code};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The **Outline** of `flow`, in the file at `path`: one item per step the
 /// chart draws, two spaces deeper per level, then a blank line.
@@ -14,6 +14,7 @@ pub(crate) fn outline(p: &Project, names: &Names, path: &str, flow: &Flow) -> St
         names,
         path,
         undrawn: undrawn(flow),
+        in_line: in_line(flow),
         out: String::new(),
     };
     o.steps(&flow.steps, 0);
@@ -28,6 +29,8 @@ struct Outline<'a> {
     names: &'a Names,
     path: &'a str,
     undrawn: BTreeMap<(usize, usize), NotDrawn>,
+    /// The steps the chart draws with no node of their own (`in_line`).
+    in_line: BTreeSet<*const Step>,
     out: String,
 }
 
@@ -50,15 +53,12 @@ impl Outline<'_> {
     }
 
     fn step(&mut self, s: &Step, d: usize) {
+        let in_line = self.in_line.contains(&std::ptr::from_ref(s));
         match s {
-            // Drawn in line: no item of its own.
-            Step::Branch {
-                arms, unseen: true, ..
-            } => {
+            // Drawn in line: no item of its own, its arms' bodies only.
+            Step::Branch { arms, .. } if in_line => {
                 for a in arms {
-                    self.steps(&a.pre, d);
                     self.steps(&a.body, d);
-                    self.steps(&a.after, d);
                 }
             }
             Step::Branch { head, arms, .. } => {
@@ -106,6 +106,9 @@ impl Outline<'_> {
                 self.item(d, &format!("nested {}", inline_code(name)));
                 self.steps(&flow.steps, d + 1);
             }
+            Step::Finally { body, .. } if in_line => {
+                self.steps(body, d);
+            }
             Step::Finally { body, .. } => {
                 self.item(d, "finally");
                 self.steps(body, d + 1);
@@ -117,8 +120,8 @@ impl Outline<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::flow::testutil::{arm, branch, call, flow_of};
-    use crate::model::Step;
+    use crate::flow::testutil::{arm, branch, call, exit, flow_of, looping};
+    use crate::model::{ExitKind, Step, Target};
 
     /// The outline of `steps` in an empty project.
     fn outline_of(steps: Vec<Step>) -> String {
@@ -154,5 +157,162 @@ mod tests {
             false,
         )]);
         assert_eq!(text.lines().nth(1).unwrap(), "- ``a`|[[b]]#c d``");
+    }
+
+    /// The items of the outline of `steps`, one per line.
+    fn items(steps: Vec<Step>) -> Vec<String> {
+        let text = outline_of(steps);
+        let mut lines: Vec<String> = text.lines().skip(1).map(str::to_string).collect();
+        assert_eq!(lines.pop().as_deref(), Some(""), "a blank line ends it");
+        lines
+    }
+
+    const A: &str = "call `a()` → target not visible";
+    const B: &str = "call `b()` → target not visible";
+
+    fn unseen(cond: &str, body: Vec<Step>) -> Step {
+        let mut a = arm(Some(cond), body, false);
+        a.pre = vec![call("p")];
+        a.after = vec![call("q")];
+        Step::Branch {
+            head: None,
+            line: 1,
+            arms: vec![a],
+            exhaustive: false,
+            breakable: false,
+            unseen: true,
+        }
+    }
+
+    fn finally(body: Vec<Step>) -> Step {
+        Step::Finally { line: 4, body }
+    }
+
+    #[test]
+    fn an_empty_body_has_nothing_to_outline() {
+        assert_eq!(outline_of(vec![]), "**Outline**\n- nothing to outline\n\n");
+    }
+
+    #[test]
+    fn a_loop_else_is_a_sibling_of_its_loop() {
+        let mut lp = looping("go", vec![call("a")], vec![], false);
+        if let Step::Loop { orelse, .. } = &mut lp {
+            *orelse = vec![call("b")];
+        }
+        assert_eq!(
+            items(vec![lp]),
+            [
+                "- loop `go`",
+                &format!("  - {A}"),
+                "- loop else",
+                &format!("  - {B}")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_loop_comment_is_its_first_child() {
+        let mut lp = looping("go", vec![call("a")], vec![], false);
+        if let Step::Loop { comment, .. } = &mut lp {
+            *comment = Some(Comment {
+                text: "why".to_string(),
+                start_line: 1,
+                end_line: 1,
+            });
+        }
+        assert_eq!(
+            items(vec![lp]),
+            ["- loop `go`", "  - comment: `why`", &format!("  - {A}")]
+        );
+    }
+
+    #[test]
+    fn a_nested_flow_holds_its_steps() {
+        let nested = Step::Nested {
+            name: "c".to_string(),
+            line: 1,
+            flow: flow_of(vec![call("a")]),
+            at: 0..0,
+            binds: None,
+        };
+        assert_eq!(items(vec![nested]), ["- nested `c`", &format!("  - {A}")]);
+    }
+
+    #[test]
+    fn a_finally_no_path_falls_into_is_an_item() {
+        let steps = vec![exit(ExitKind::Return), finally(vec![call("a")])];
+        assert_eq!(
+            items(steps),
+            ["- exit `exit`", "- finally", &format!("  - {A}")]
+        );
+    }
+
+    #[test]
+    fn a_finally_a_path_falls_into_is_in_line() {
+        let steps = vec![call("b"), finally(vec![call("a")])];
+        assert_eq!(items(steps), [format!("- {B}"), format!("- {A}")]);
+    }
+
+    #[test]
+    fn calls_the_chart_does_not_draw_are_left_out() {
+        let chained = |name: &str, end: usize| {
+            let mut s = call(name);
+            if let Step::Call(c) = &mut s {
+                c.target = Target::Outside;
+                c.bytes = 0..end;
+            }
+            s
+        };
+        // `a()` is a chain step of `a().b()`.
+        let steps = vec![chained("a", 3), chained("a().b", 7)];
+        assert_eq!(items(steps), ["- call `a().b()` → outside the project"]);
+    }
+
+    #[test]
+    fn an_unseen_branch_drawn_in_line_shows_its_bodies_only() {
+        assert_eq!(
+            items(vec![unseen("X", vec![call("a")])]),
+            [format!("- {A}")]
+        );
+    }
+
+    #[test]
+    fn an_unseen_branch_that_returns_before_a_step_is_a_branch() {
+        let steps = vec![unseen("X", vec![exit(ExitKind::Return)]), call("b")];
+        assert_eq!(
+            items(steps),
+            [
+                "- call `p()` → target not visible",
+                "- `X`",
+                "  - exit `exit`",
+                "  - call `q()` → target not visible",
+                &format!("- {B}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_arm_with_no_condition_is_else() {
+        let steps = vec![branch(
+            vec![
+                arm(Some("k"), vec![call("a")], false),
+                arm(None, vec![call("b")], false),
+            ],
+            false,
+        )];
+        assert_eq!(
+            items(steps),
+            ["- `k`", &format!("  - {A}"), "- else", &format!("  - {B}")]
+        );
+    }
+
+    #[test]
+    fn calls_in_a_condition_come_before_its_arm() {
+        let mut k = arm(Some("k"), vec![call("a")], false);
+        k.pre = vec![call("b")];
+        assert_eq!(
+            items(vec![branch(vec![k], false)]),
+            [format!("- {B}"), "- `k`".to_string(), format!("  - {A}")]
+        );
     }
 }

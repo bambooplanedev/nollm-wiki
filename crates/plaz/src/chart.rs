@@ -2,7 +2,7 @@
 
 use crate::model::{Arm, Comment, ExitKind, Flow, FnId, MapCall, NotDrawn, Step, Target};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use wiki_code::model::CallVia;
 
@@ -86,6 +86,10 @@ struct Chart<'a> {
     /// The node drawn last, when it holds a run of calls a next call of
     /// its form on the straight path joins.
     run: Option<Run>,
+    /// The steps drawn with no node of their own, by their address: an
+    /// unseen branch whose arms run on the path, a `finally` a path falls
+    /// into.
+    in_line: BTreeSet<*const Step>,
 }
 
 /// A node holding consecutive calls of one form that links nowhere.
@@ -309,6 +313,7 @@ impl Chart<'_> {
             Step::Branch {
                 arms, unseen: true, ..
             } if !(next && self.closed(arms)) => {
+                self.in_line.insert(s);
                 let ends = arms.iter().fold(ends, |e, a| self.steps(&a.body, e).1);
                 // A branch not drawn still ends a run.
                 self.run = None;
@@ -325,7 +330,10 @@ impl Chart<'_> {
                 self.beside(&format!("finally L{line}"), body);
                 ends
             }
-            Step::Finally { body, .. } => self.steps(body, ends).1,
+            Step::Finally { body, .. } => {
+                self.in_line.insert(s);
+                self.steps(body, ends).1
+            }
         }
     }
 
@@ -421,6 +429,7 @@ impl Chart<'_> {
             placed: BTreeMap::new(),
             undrawn: self.undrawn,
             run: None,
+            in_line: BTreeSet::new(),
         };
         let closed = (arms.iter()).all(|a| scratch.steps(&a.body, vec![(0, None)]).1.is_empty());
         self.closed.borrow_mut().insert(arms.as_ptr(), closed);
@@ -548,10 +557,15 @@ pub(crate) fn undrawn(flow: &Flow) -> BTreeMap<(usize, usize), NotDrawn> {
     out
 }
 
-/// The fenced `mermaid` block of `flow` (only a notice when it is over 50,000
-/// characters), named `name`, in the file at
-/// `path`; `href` gives a resolved target's link from this page.
-pub(crate) fn chart(name: &str, path: &str, flow: &Flow, href: &dyn Fn(&FnId) -> String) -> String {
+/// `flow` drawn as `chart` draws it, before the dotted edges.
+fn draw<'a>(
+    name: &str,
+    path: &'a str,
+    flow: &Flow,
+    href: &'a dyn Fn(&FnId) -> String,
+    closed: &'a RefCell<BTreeMap<*const Arm, bool>>,
+    undrawn: &'a BTreeMap<(usize, usize), NotDrawn>,
+) -> Chart<'a> {
     let mut c = Chart {
         path,
         href,
@@ -561,12 +575,30 @@ pub(crate) fn chart(name: &str, path: &str, flow: &Flow, href: &dyn Fn(&FnId) ->
         edges: 0,
         loops: Vec::new(),
         branches: Vec::new(),
-        closed: &RefCell::new(BTreeMap::new()),
+        closed,
         placed: BTreeMap::new(),
-        undrawn: &undrawn(flow),
+        undrawn,
         run: None,
+        in_line: BTreeSet::new(),
     };
     c.flow(name, &flow.steps);
+    c
+}
+
+/// The steps of `flow` its chart draws with no node of their own, by
+/// their address: an unseen branch whose arms' bodies run on the path, a
+/// `finally` a path falls into.
+pub(crate) fn in_line(flow: &Flow) -> BTreeSet<*const Step> {
+    let (closed, undrawn) = (RefCell::new(BTreeMap::new()), undrawn(flow));
+    draw("", "", flow, &|_| String::new(), &closed, &undrawn).in_line
+}
+
+/// The fenced `mermaid` block of `flow` (only a notice when it is over 50,000
+/// characters), named `name`, in the file at
+/// `path`; `href` gives a resolved target's link from this page.
+pub(crate) fn chart(name: &str, path: &str, flow: &Flow, href: &dyn Fn(&FnId) -> String) -> String {
+    let (closed, undrawn) = (RefCell::new(BTreeMap::new()), undrawn(flow));
+    let mut c = draw(name, path, flow, href, &closed, &undrawn);
     // A nested flow is drawn beside the path: dotted edges tie it to the
     // calls that take it and to those that call it by name.
     // None from a call inside the subgraph: a nested function calling or
