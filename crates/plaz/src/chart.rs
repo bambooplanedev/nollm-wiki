@@ -610,6 +610,9 @@ pub(crate) fn chart(name: &str, path: &str, flow: &Flow) -> String {
             c.decisions, c.nodes
         );
     }
+    // The accessible title runs to the end of its line and is counted in no limit.
+    let title = name.replace(['\r', '\n'], " ");
+    let body = body.replacen('\n', &format!("\n    accTitle: {title}\n"), 1);
     format!("```mermaid\n{body}```\n")
 }
 

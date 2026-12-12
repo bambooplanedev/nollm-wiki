@@ -394,3 +394,14 @@ fn a_chart_over_the_cap_is_one_line() {
         )
     );
 }
+
+#[test]
+fn a_chart_names_its_function() {
+    let text = chart("A::f<T>", "a.rs", &flow_of(vec![]));
+    assert!(
+        text.starts_with("```mermaid\nflowchart TD\n    accTitle: A::f<T>\n"),
+        "{text}"
+    );
+    let text = chart("a\nb", "a.rs", &flow_of(vec![]));
+    assert!(text.contains("    accTitle: a b\n"), "{text}");
+}
