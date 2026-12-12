@@ -143,7 +143,7 @@ State on 2026-11-16. The design is in [design.md](design.md). Rust, Python and C
 - **Certain calls in `#if` branches** are listed like any other (a clock setup lists each platform's init under its `#if`), as the function's Calls list does.
 - **A call to a declaration with no charted definition** is a leaf link to the declaration's section.
 - **Size.** One page per top directory, because one page per tree was too long: 37,547 lines for the key-value store, 47,769 for the version-control tool, 33,809 for the standard library with a line per repeated call; per top directory alone, the tool's largest directory would still be 27,023 lines. Repeats folded into one "also calls" line per function, measured 2026-11-26: the largest page is that directory's (11,706 lines, 1.5 MB), then the store's `src` (11,378), the standard library's `map/index.md` (8,898, its top-level modules). Build time did not move beyond noise (medians of three: 8.02 s → 8.22 s, 9.02 → 9.36, 11.47 → 11.52, 1.38 → 1.37).
-- **Not checked in Obsidian or Quartz:** how a 1.5 MB page of nested lists opens, and whether deep nesting (11 levels on the version-control tool) reads well.
+- **Not checked in Obsidian or Quartz** (Obsidian was since measured for chart size and index depth, 2026-12-12): how a 1.5 MB page of nested lists opens, and whether deep nesting (11 levels on the version-control tool) reads well.
 
 ## Facts wiki-code does not expose yet
 
@@ -189,7 +189,7 @@ First measurement gate, 2026-11-14. It is an early check that the call targets a
 - **Python is a smoke check.** The two judged Python trees have 17 functions and 238 calls together.
 - **Size and time.** this repository's sources: 70 pages, 1.66 MB, 0.46 s. The second project: 154 pages, 779 functions, 2.27 MB, 0.48 s. The C++ trading system: 847 pages, 1,319 Rust and Python functions, 4.09 MB, 1.64 s; one chart there is over Mermaid's default limits, 8 pages carry the syntax-errors note, 15 loops have an `exit not drawn` edge.
 - **Headroom, not defects.** Most "one of" answers are method calls on a receiver whose type is written in the function but not read (locals and struct fields). Of the 35 "target not visible" answers read in the last pass, 11 had a project target a reader could name: enum variant constructors (`Value::Int(…)`), Python class constructors, one function nested in another.
-- **Not measured.** Hidden directories are not walked. C/C++, JS/TS, Go and shell have no charts yet. Rendering in Quartz and Obsidian was not checked.
+- **Not measured.** Hidden directories are not walked. C/C++, JS/TS, Go and shell have no charts yet. Rendering in Quartz was not checked; Obsidian was checked on 2026-12-12 (see Rendering).
 
 C/C++ measurement gate, 2026-11-16, in two rounds. The pass line: 0 wrong certain links; every "one of" holds the true target (or allows outside when the target is outside); every sampled "outside" is outside the project; every sampled "not visible" names nothing a reader can name from the file and its includes, or is a recorded limitation; every edge of the sampled charts is where the language sends it; every label equals the source.
 
@@ -202,7 +202,7 @@ C/C++ measurement gate, 2026-11-16, in two rounds. The pass line: 0 wrong certai
 - **Nodes without an incoming edge.** On the round 2 tree, 6: 5 are dead code in the source, 1 is code under a macro that hides `case` labels (counted as `macro jump`). On the seen trees, 0, 0 and 202 (170 dead code in the source, 32 in charts carrying the syntax-errors note).
 - **Bundled code.** The round 2 tree's bundled libraries sit in `third_party`, which the walk skips; the library's were removed with a `.ignore` line when it was read again as a seen tree.
 - **Size and time.** The round 2 tree: 268 pages (67 with the syntax-errors note), 3.4 MB, 0.89 s. The largest seen tree: 2,451 pages, 25,201 functions, 186,110 C/C++ calls, 107 MB, 21.5 s.
-- **Not measured.** Rendering in Quartz and Obsidian. Files that are not read (`.m`, `.mm`, `.cu`). The `do` loop fix was checked on the failing charts only, not on new samples.
+- **Not measured.** Rendering in Quartz (Obsidian was checked on 2026-12-12, see Rendering). Files that are not read (`.m`, `.mm`, `.cu`). The `do` loop fix was checked on the failing charts only, not on new samples.
 
 ## Measurement gate, later rounds
 
