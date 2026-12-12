@@ -156,3 +156,64 @@ fn else_loop_and_finally_segments_name_their_texts() {
     let g = the(&f, &key("b.rs", "g"));
     assert_eq!(g.decisions[0].path, [Seg::Nested("closure".into())]);
 }
+
+#[test]
+fn a_deleted_declaration_keeps_the_variants_paired() {
+    let body = "#ifdef A\nvoid f() { if (a) g(); }\n#else\nvoid f() { if (b) g(); }\n#endif\n";
+    let old = facts_of(&[("a.cpp", &format!("void f();\n{body}"))]);
+    let new = facts_of(&[("a.cpp", body)]);
+    let p = pair_by_identity(&old, &new);
+    let nths: Vec<_> = p.pairs.iter().map(|(o, n)| (o.nth, n.nth)).collect();
+    assert_eq!(
+        (nths, p.removed.len(), p.added.len()),
+        (vec![(1, 1), (2, 2)], 0, 0)
+    );
+}
+
+#[test]
+fn walk_paths_of_case_directive_elif_loop_ends_and_try_else() {
+    let f = facts_of(&[
+        (
+            "a.cpp",
+            "void f(int v) {\n    switch (v) {\n    case 1:\n        if (v > 0) return;\n        break;\n    }\n#ifdef A\n    if (w) g2();\n#endif\n    for (int i = 0; i < v; i = [&] { if (i > 3) return 0; return i + 1; }()) {\n        g4();\n    }\n}\n",
+        ),
+        (
+            "b.rs",
+            "fn h(v: Vec<u8>) {\n    if v.is_empty() {\n    } else if v.iter().any(|x| { if *x > 1 { return true; } false }) {\n    }\n    while v.iter().any(|x| { if *x > 2 { return true; } false }) {\n    }\n}\n",
+        ),
+        (
+            "c.py",
+            "def k(x):\n    try:\n        p6()\n    except E:\n        p7()\n    else:\n        if y:\n            return 1\n",
+        ),
+    ]);
+    let paths = |k: &FnKey| -> Vec<(String, Vec<Seg>)> {
+        let fx = the(&f, k);
+        let d = fx.decisions.iter().map(|d| (d.text.clone(), d.path.clone()));
+        d.chain(fx.exits.iter().map(|e| (e.text.clone(), e.path.clone())))
+            .collect()
+    };
+    let sw = Seg::Head("switch (v)".into());
+    let case = Seg::Arm("case 1:".into());
+    let lp = Seg::Loop(
+        "for (int i = 0; i < v; i = [&] { if (i > 3) return 0; return i + 1; }())".into(),
+    );
+    let cl = Seg::Nested("closure".into());
+    let f_paths = paths(&key("a.cpp", "f"));
+    let at = |all: &[(String, Vec<Seg>)], t: &str| -> Vec<Seg> {
+        all.iter().find(|(x, _)| x == t).expect(t).1.clone()
+    };
+    assert_eq!(at(&f_paths, "v > 0"), [sw.clone(), case.clone()]);
+    assert_eq!(at(&f_paths, "break;"), [sw, case]);
+    assert_eq!(at(&f_paths, "w"), [Seg::Arm("#ifdef A".into())]);
+    // the update of a C `for` runs under the loop
+    assert_eq!(at(&f_paths, "i > 3"), [lp, cl.clone()]);
+    // an `else if` condition and a `while` header run before their arm or body
+    let h_paths = paths(&key("b.rs", "h"));
+    assert_eq!(
+        (at(&h_paths, "*x > 1"), at(&h_paths, "*x > 2")),
+        (vec![cl.clone()], vec![cl])
+    );
+    // Python's try `else` runs after the try body, under its arm
+    let try_ = Seg::Arm("try".into());
+    assert_eq!(at(&paths(&key("c.py", "k")), "y"), [try_]);
+}

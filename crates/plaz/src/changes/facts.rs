@@ -6,7 +6,8 @@ use crate::resolve::Resolved;
 use std::collections::BTreeMap;
 
 /// A function's identity: file path, qualified name, parameter list, and
-/// its position among functions sharing the first three (1-based).
+/// its position among charted functions sharing the first three (1-based;
+/// 0 for an item without a chart, such as a declaration).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FnKey {
     pub path: String,
@@ -129,19 +130,26 @@ pub fn facts(r: &Resolved) -> BTreeMap<FnKey, FnFacts> {
 }
 
 /// The key of every item of every file of `r`, so each call target has one.
+/// Only charted items count toward `nth`: a deleted declaration does not
+/// shift the pairing of the definitions after it.
 fn keys(r: &Resolved) -> BTreeMap<FnId, FnKey> {
     let mut out = BTreeMap::new();
     for (path, file) in &r.project().files {
         let mut seen: BTreeMap<(String, String), usize> = BTreeMap::new();
         for (item, it) in file.code.items.iter().enumerate() {
             let (qual, params) = (it.qualified_name(), params(&it.signature, &it.name));
-            let nth = seen.entry((qual.clone(), params.clone())).or_default();
-            *nth += 1;
+            let nth = if file.flows.contains_key(&item) {
+                let n = seen.entry((qual.clone(), params.clone())).or_default();
+                *n += 1;
+                *n
+            } else {
+                0
+            };
             let key = FnKey {
                 path: path.clone(),
                 qual,
                 params,
-                nth: *nth,
+                nth,
             };
             out.insert(
                 FnId {
