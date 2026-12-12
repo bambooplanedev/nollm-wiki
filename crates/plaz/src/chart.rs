@@ -131,21 +131,11 @@ impl Chart<'_> {
         }
     }
 
-    /// `c` as a note hanging off node `at`; past 6 lines, where it is.
+    /// `c` as a note hanging off node `at` (`note_text`).
     fn note(&mut self, c: Option<&Comment>, at: usize) {
-        let Some(c) = c else { return };
-        let lines = c.end_line - c.start_line + 1;
-        let text = if lines > 6 {
-            format!(
-                "comment: {lines} lines at {}:{}-{}",
-                self.path, c.start_line, c.end_line
-            )
-        } else {
-            c.text.clone()
-        };
-        if text.trim().is_empty() {
+        let Some(text) = c.and_then(|c| note_text(c, self.path)) else {
             return;
-        }
+        };
         let id = self.node(("[/", "\\]"), &text, &[]);
         self.edges += 1;
         self.lines.push(format!("    n{at} -.- n{id}"));
@@ -504,11 +494,26 @@ impl Chart<'_> {
     }
 }
 
+/// The text of the comment `c` in the file at `path`: whole up to 6 lines,
+/// else where it is; `None` when blank.
+pub(crate) fn note_text(c: &Comment, path: &str) -> Option<String> {
+    let lines = c.end_line - c.start_line + 1;
+    let text = if lines > 6 {
+        format!(
+            "comment: {lines} lines at {path}:{}-{}",
+            c.start_line, c.end_line
+        )
+    } else {
+        c.text.clone()
+    };
+    (!text.trim().is_empty()).then_some(text)
+}
+
 /// The calls of `flow` drawn as no node of their own, by their bytes: a
 /// chain step or a wrapper outside the project (or a call of a hidden
 /// target whose receiver is such a chain step), never one that takes a
 /// nested flow or calls one.
-fn undrawn(flow: &Flow) -> BTreeMap<(usize, usize), NotDrawn> {
+pub(crate) fn undrawn(flow: &Flow) -> BTreeMap<(usize, usize), NotDrawn> {
     let mut all = Vec::new();
     flow.each_call(&mut |_, c| all.push(c));
     // The calls that start where `c` does and are longer or shorter.

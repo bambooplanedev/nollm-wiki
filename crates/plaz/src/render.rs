@@ -3,8 +3,9 @@
 
 use crate::chart::{chart, coverage, relative};
 use crate::flow;
-use crate::model::{Bodiless, File, Flow, FnId, Project, Target};
+use crate::model::{Bodiless, File, Flow, FnId, MapCall, Project, Target};
 use crate::names::Names;
+use crate::outline::outline;
 use crate::resolve::Resolved;
 use crate::write::Links;
 use std::collections::BTreeMap;
@@ -135,8 +136,10 @@ pub fn render(
                         names.anchor(t)
                     )
                 };
+                out.push('\n');
+                out.push_str(&outline(p, names, path, flow));
                 out.push_str(&format!(
-                    "\n{}\n{}\n",
+                    "{}\n{}\n",
                     chart(&it.qualified_name(), path, flow, &href),
                     coverage(flow)
                 ));
@@ -257,43 +260,48 @@ fn called_from(p: &Project, names: &Names, me: &FnId) -> String {
 
 /// The **Calls** list of `flow`.
 fn calls(p: &Project, names: &Names, flow: &Flow) -> String {
-    let link = |f: &FnId| link(p, names, f);
     let mut calls = Vec::new();
     flow.each_call(&mut |_, c| {
-        let to = match &c.target {
-            _ if c.local.is_some() => c.local.as_ref().map_or(String::new(), |l| {
-                format!(
-                    "the {} {}, drawn in this chart",
-                    l.what,
-                    inline_code(&l.name)
-                )
-            }),
-            Target::Resolved(t) => link(t),
-            Target::OneOf {
-                candidates,
-                outside,
-            } => {
-                let all: Vec<String> = candidates.iter().map(link).collect();
-                let or = if *outside {
-                    ", or outside the project"
-                } else {
-                    ""
-                };
-                format!("one of: {}{or}", all.join(", "))
-            }
-            Target::Outside => "outside the project".to_string(),
-            Target::Hidden => "target not visible".to_string(),
-        };
         calls.push(format!(
-            "- {} L{} → {to}\n",
+            "- {} L{} → {}\n",
             inline_code(&c.text),
-            c.site.line
+            c.site.line,
+            call_target(p, names, c)
         ));
     });
     if calls.is_empty() {
         calls.push("- none found\n".to_string());
     }
     format!("\n**Calls**\n{}", calls.concat())
+}
+
+/// Where the call `c` goes, as a Calls line says it after `→`.
+pub(crate) fn call_target(p: &Project, names: &Names, c: &MapCall) -> String {
+    let link = |f: &FnId| link(p, names, f);
+    if let Some(l) = &c.local {
+        return format!(
+            "the {} {}, drawn in this chart",
+            l.what,
+            inline_code(&l.name)
+        );
+    }
+    match &c.target {
+        Target::Resolved(t) => link(t),
+        Target::OneOf {
+            candidates,
+            outside,
+        } => {
+            let all: Vec<String> = candidates.iter().map(link).collect();
+            let or = if *outside {
+                ", or outside the project"
+            } else {
+                ""
+            };
+            format!("one of: {}{or}", all.join(", "))
+        }
+        Target::Outside => "outside the project".to_string(),
+        Target::Hidden => "target not visible".to_string(),
+    }
 }
 
 /// The line of the declaration `me`'s section: its definitions

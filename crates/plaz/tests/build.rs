@@ -9,6 +9,19 @@ const B: &str = "pub struct Store;\nimpl Store {\n    pub fn get(&self, _k: u8) 
 const LIB: &str = "mod a;\nmod b;\n";
 
 #[test]
+fn the_outline_sits_above_the_chart_and_carries_every_link() {
+    let (_d, vault) = common::built(&[("src/lib.rs", LIB), ("src/a.rs", A), ("src/b.rs", B)]);
+    let run = common::fn_block(&common::map_page(&vault, "map/src/a_rs"), "run");
+    let (outline, chart) = (
+        run.find("**Outline**").unwrap(),
+        run.find("```mermaid").unwrap(),
+    );
+    assert!(outline < chart);
+    assert!(run.contains("- call `s.get(x)` → [[map/src/b_rs#store_get|Store::get]]\n"));
+    assert!(run.contains("- call `t.get(x)` → one of: [[map/src/b_rs#store_get|Store::get]], [[map/src/b_rs#cache_get|Cache::get]], or outside the project\n"));
+}
+
+#[test]
 fn rust_calls_take_the_four_forms() {
     let (_d, vault) = common::built(&[("src/lib.rs", LIB), ("src/a.rs", A), ("src/b.rs", B)]);
     assert_eq!(
@@ -3707,7 +3720,10 @@ fn every_page_starts_with_its_title_as_a_heading() {
         ("src/a.rs", "fn f() {}\n"),
     ]);
     let page = common::map_page(&vault, "map/pkg/__init___py");
-    assert!(page.contains("\n---\n# \\_\\_init\\_\\_.py · pkg\n"), "{page}");
+    assert!(
+        page.contains("\n---\n# \\_\\_init\\_\\_.py · pkg\n"),
+        "{page}"
+    );
     assert!(common::map_page(&vault, "map/index").contains("\n---\n# Index\n"));
     assert!(common::map_page(&vault, "map/index/src").contains("\n---\n# Index · src\n"));
 }
