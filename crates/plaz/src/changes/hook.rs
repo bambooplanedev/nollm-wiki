@@ -80,7 +80,8 @@ fn is_shell(text: &str) -> bool {
 
 /// The text of the hook file (`None`: absent), or why plaz leaves it to
 /// the user: a symlink (it may point into a tracked file), not UTF-8, or
-/// not a shell script (the line would break it).
+/// not a shell script (the line would break it), or not executable (the
+/// user disabled it).
 fn editable(file: &Path) -> Result<Result<Option<String>, &'static str>, Error> {
     match std::fs::symlink_metadata(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Ok(None)),
@@ -94,6 +95,9 @@ fn editable(file: &Path) -> Result<Result<Option<String>, &'static str>, Error> 
     };
     if !is_shell(&text) {
         return Ok(Err("is not a sh script"));
+    }
+    if mode(file)? & 0o100 == 0 {
+        return Ok(Err("is not executable"));
     }
     Ok(Ok(Some(text)))
 }
@@ -151,7 +155,7 @@ fn mode(file: &Path) -> Result<u32, Error> {
 /// Puts plaz's line for `exe` into the `reference-transaction` hook of the
 /// repository whose top is `source`: a new file (`#!/bin/sh`, mode 0o755),
 /// or an existing shell script with the line after its `#!` line (an old
-/// plaz line replaced where it stands) and `u+x`. Writes nothing when
+/// plaz line replaced where it stands). Writes nothing when
 /// `core.hooksPath` is set or the file is not `editable`.
 pub fn install(source: &Path, exe: &Path) -> Result<Installed, Error> {
     let line = hook_line(exe);
@@ -170,9 +174,8 @@ pub fn install(source: &Path, exe: &Path) -> Result<Installed, Error> {
         }
         Ok(Some(old)) => {
             let new = edited(&old, Some(&line));
-            let mode = mode(&file)?;
-            if new != old || mode & 0o100 == 0 {
-                replace(&file, &new, mode | 0o100)?;
+            if new != old {
+                replace(&file, &new, mode(&file)?)?;
             }
             Ok(Installed::Written(file))
         }
@@ -255,6 +258,10 @@ pub fn run() -> Result<(), Error> {
     }
     let lock = write::lock(&vault)?;
     drop(queue);
+    // `plaz setup --remove` may have run while this hook waited for the lock.
+    if !vault.join("map").is_dir() {
+        return Ok(());
+    }
     let b = bases(&top);
     let now = [Which::LastCommit, Which::ThisBranch].map(|w| Some(state_line(&b, w)));
     if state_lines(&vault) != now {

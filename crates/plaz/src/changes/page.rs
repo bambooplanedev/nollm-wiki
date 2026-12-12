@@ -304,7 +304,10 @@ pub(crate) fn body(d: &Diff, old: &BTreeMap<FnKey, FnFacts>, head: &Head) -> Str
         (d.removed.len(), format!("{} removed", d.removed.len())),
         (moved, format!("{moved} moved")),
         (d.renamed.len(), format!("{} renamed", d.renamed.len())),
-        (d.comment_only, format!("{} comment-only", d.comment_only)),
+        (
+            d.comment_or_spacing_only,
+            format!("{} comment or spacing only", d.comment_or_spacing_only),
+        ),
     ]
     .into_iter()
     .filter(|(n, _)| *n > 0)

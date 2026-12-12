@@ -169,6 +169,7 @@ State on 2026-11-16. The design is in [design.md](design.md). Rust, Python and C
 
 - **"Full page" links in the change pages** use HEAD's names, so with uncommitted edits or a stale plain build an anchor may not match the map page.
 - **Old git.** Git older than 2.28 has no `reference-transaction` hook and ignores the line.
+- **Uncommitted `.ignore`.** Both trees come from `git archive`, so an uncommitted `.ignore` (the README suggests adding `extern/`) is in neither tree. The change pages may then include code the map skips: dangling "full page" links and slower builds.
 - **`export-ignore`.** Paths a `.gitattributes` marks `export-ignore` are missing from the old and the new tree alike, since both come from `git archive`.
 - **A subdirectory source** gets its change pages written at setup, but no hook, so the hook does not refresh them.
 - **Moves are matched by unique qualified name.** A still-present prototype that stops being called while a same-name one elsewhere starts being called reads as a move.

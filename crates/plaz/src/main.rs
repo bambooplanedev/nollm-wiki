@@ -97,9 +97,10 @@ fn main() -> ExitCode {
     let vault = vault.unwrap_or_else(|| source.join(wiki_code::OUT_DIR));
     let run = move || -> Result<(), plaz::Error> {
         if setup && remove {
+            let hook = hook::uninstall(&source)?;
             let n = setup::remove(&vault)?;
             println!("map: {} removed{}", n.removed, alone(n.left_alone));
-            if let Some(h) = hook::uninstall(&source)? {
+            if let Some(h) = hook {
                 print_hook(&h, false);
             }
             return Ok(());

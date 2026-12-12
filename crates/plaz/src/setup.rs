@@ -76,6 +76,10 @@ pub fn remove(vault: &Path) -> Result<write::Written, Error> {
     n.removed += write::write(vault, &[], write::Kind::Changes)?.removed;
     if std::fs::read_dir(&map).is_ok_and(|mut d| d.next().is_none()) {
         std::fs::remove_dir(&map).map_err(io(&map))?;
+        // Deleting a held flock file is fine: a waiting hook sees no map.
+        for lock in [".plaz-writer.lock", ".plaz-queue.lock"] {
+            let _ = std::fs::remove_file(vault.join(lock));
+        }
     }
     Ok(n)
 }

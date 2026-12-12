@@ -266,7 +266,7 @@ fn an_added_condition_is_one_added_decision_with_its_path() {
 fn a_line_shift_above_a_closure_changes_nothing() {
     let old = "fn f(v: Vec<u8>) {\n    let c = |x: u8| {\n        if x > 1 { g(); }\n    };\n    c(1);\n}\n";
     let c = rs(old, &format!("\n\n\n{old}"));
-    assert_eq!((c.lines, c.comment_only), (vec![], false));
+    assert_eq!((c.lines, c.comment_or_spacing_only), (vec![], false));
 }
 
 #[test]
@@ -436,12 +436,12 @@ fn code_outside_decisions_and_calls_is_one_line() {
 }
 
 #[test]
-fn a_comment_only_change_has_no_line() {
+fn a_comment_or_spacing_only_change_has_no_line() {
     let c = rs(
         "fn f() {\n    // one\n    g();\n}\n",
         "fn f() {\n    // two\n    g();\n}\n",
     );
-    assert_eq!((c.lines, c.comment_only), (vec![], true));
+    assert_eq!((c.lines, c.comment_or_spacing_only), (vec![], true));
 }
 
 #[test]

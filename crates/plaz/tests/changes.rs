@@ -158,6 +158,44 @@ fn pages_say_why_there_is_nothing_to_compare() {
 }
 
 #[test]
+fn a_new_branch_at_the_default_commit_has_no_logic_changes() {
+    let (_d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    git(&repo, &["checkout", "-q", "-b", "feat"]);
+    let (_, branch) = pages(&repo);
+    assert!(branch.contains("No logic changes."), "{branch}");
+    assert!(!branch.contains("On the default branch"), "{branch}");
+}
+
+#[test]
+fn a_spacing_only_commit_is_counted_as_comment_or_spacing_only() {
+    let (_d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    common::write_files(
+        &repo,
+        &[("src/a.rs", &PLACE_1.replace("qty > 1", "qty  >  1"))],
+    );
+    commit(&repo, "fmt");
+    let (last, _) = pages(&repo);
+    assert!(last.contains("1 comment or spacing only"), "{last}");
+    assert!(!last.contains("comment-only"), "{last}");
+}
+
+#[test]
+fn a_tape_variable_does_not_break_the_old_side() {
+    let (_d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    commit(&repo, "two");
+    let vault = repo.parent().unwrap().join("vault");
+    std::env::set_var("TAPE", "/nonexistent/tape");
+    refresh(&repo, &vault);
+    std::env::remove_var("TAPE");
+    let last = common::map_page(&vault, "map/changes/last-commit");
+    assert!(last.contains("qty > limit"), "{last}");
+}
+
+#[test]
 fn the_same_git_state_gives_the_same_bytes() {
     let (d, repo) = repo(&[("src/a.rs", PLACE_1)]);
     commit(&repo, "one");
@@ -491,6 +529,40 @@ fn a_queued_trigger_is_superseded() {
     );
     let after = common::map_page(&repo.join(".nollm-wiki"), "map/changes/last-commit");
     assert_eq!(before, after);
+}
+
+#[test]
+fn a_hook_waiting_for_the_writer_lock_writes_nothing_once_the_map_is_removed() {
+    let (_d, repo) = set_up(&["--no-hook"]);
+    let vault = repo.join(".nollm-wiki");
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    commit(&repo, "two");
+    let lock = plaz::write::lock(&vault).unwrap();
+    let mut hook = Command::new(env!("CARGO_BIN_EXE_plaz"))
+        .arg("hook")
+        .current_dir(&repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .spawn()
+        .unwrap();
+    // the hook passes its map check and queues behind our lock
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    std::fs::remove_dir_all(vault.join("map")).unwrap();
+    drop(lock);
+    hook.wait().unwrap();
+    assert!(!vault.join("map").exists());
+}
+
+#[test]
+fn remove_deletes_the_lock_files() {
+    let (_d, repo) = set_up(&[]);
+    let vault = repo.join(".nollm-wiki");
+    plaz_in(&repo, &["hook"]);
+    assert!(vault.join(".plaz-writer.lock").exists());
+    let o = plaz_in(&repo, &["setup", "--remove"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(!vault.join(".plaz-writer.lock").exists());
+    assert!(!vault.join(".plaz-queue.lock").exists());
 }
 
 #[test]

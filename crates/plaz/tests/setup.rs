@@ -199,6 +199,13 @@ fn hook_file(d: &Path) -> std::path::PathBuf {
     d.join(".git/hooks/reference-transaction")
 }
 
+/// An executable hook file, as git hooks are.
+fn put(file: &Path, text: impl AsRef<[u8]>) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(file, text).unwrap();
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 fn mode(path: &Path) -> u32 {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
@@ -302,7 +309,7 @@ fn an_existing_hook_gets_the_line_after_its_shebang_and_its_bytes_back() {
     let d = committed();
     let file = hook_file(d.path());
     let old = "#!/bin/bash\necho hi\nexit 0";
-    std::fs::write(&file, old).unwrap();
+    put(&file, old);
     std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     plaz(d.path(), &["--scope", "local"]);
     let with = format!("#!/bin/bash\n{}\necho hi\nexit 0", hook_line(bin()));
@@ -313,7 +320,7 @@ fn an_existing_hook_gets_the_line_after_its_shebang_and_its_bytes_back() {
 
     // an old line of another binary, of the old form too, is replaced where it stands
     let other = "[ \"$1\" = committed ] && [ -x '/old/plaz' ] && '/old/plaz' hook </dev/null >/dev/null 2>&1 & # plaz: map/changes";
-    std::fs::write(&file, format!("#!/bin/bash\necho hi\n{other}\nexit 0")).unwrap();
+    put(&file, format!("#!/bin/bash\necho hi\n{other}\nexit 0"));
     plaz(d.path(), &["--scope", "local"]);
     assert_eq!(
         read(&file),
@@ -326,13 +333,9 @@ fn an_existing_hook_gets_the_line_after_its_shebang_and_its_bytes_back() {
     assert_eq!(read(&file), "#!/bin/bash\necho hi\nexit 0");
 
     // no shebang: the line goes first
-    std::fs::write(&file, "echo hi\n").unwrap();
+    put(&file, "echo hi\n");
     plaz(d.path(), &["--scope", "local"]);
     assert_eq!(read(&file), format!("{}\necho hi\n", hook_line(bin())));
-    // a file whose mode lacks u+x gains it
-    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
-    plaz(d.path(), &["--scope", "local"]);
-    assert_eq!(mode(&file), 0o744);
 }
 
 #[test]
@@ -460,7 +463,7 @@ fn a_hook_in_another_language_is_not_written() {
         "#!/usr/bin/ksh",
         "#!/usr/bin/env -S sh -e",
     ] {
-        std::fs::write(&file, format!("{shebang}\necho hi\n")).unwrap();
+        put(&file, format!("{shebang}\necho hi\n"));
         plaz(d.path(), &["--scope", "local"]);
         assert_eq!(
             read(&file),
@@ -468,6 +471,25 @@ fn a_hook_in_another_language_is_not_written() {
             "{shebang}"
         );
     }
+}
+
+#[test]
+fn a_hook_that_is_not_executable_is_not_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = committed();
+    let file = hook_file(d.path());
+    let text = "#!/bin/sh\necho hi\n";
+    std::fs::write(&file, text).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let o = plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(read(&file), text);
+    assert_eq!(mode(&file), 0o644);
+    assert!(
+        stdout(&o).contains(&not_written(d.path(), "is not executable")),
+        "{}",
+        stdout(&o)
+    );
 }
 
 #[test]
@@ -512,7 +534,7 @@ fn a_shebang_without_newline_comes_back_byte_exact() {
     let file = hook_file(d.path());
     // (a file of exactly "#!/bin/sh\n" is what plaz creates: it is deleted)
     for old in ["#!/bin/bash", "#!/bin/sh", "#!/bin/sh\necho hi"] {
-        std::fs::write(&file, old).unwrap();
+        put(&file, old);
         let inode = std::fs::metadata(&file).unwrap().ino();
         plaz(d.path(), &["--scope", "local"]);
         assert!(read(&file).contains(&hook_line(bin())), "{old:?}");

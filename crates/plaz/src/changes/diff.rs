@@ -75,7 +75,7 @@ pub enum Line {
 pub struct FnChange {
     pub key: FnKey,
     pub lines: Vec<Line>,
-    pub comment_only: bool,
+    pub comment_or_spacing_only: bool,
 }
 
 /// The lines of one paired function, old targets mapped through `map` to
@@ -198,7 +198,7 @@ pub fn compare(old: &FnFacts, new: &FnFacts, map: &BTreeMap<FnKey, FnKey>) -> Fn
     }
     FnChange {
         key: new.key.clone(),
-        comment_only: lines.is_empty() && old.hash.text != new.hash.text,
+        comment_or_spacing_only: lines.is_empty() && old.hash.text != new.hash.text,
         lines,
     }
 }
@@ -407,7 +407,7 @@ pub struct Diff {
     pub renamed: Vec<(FnKey, FnKey)>,
     /// Added functions that paired callers only gained as a candidate.
     pub namesakes: Vec<Namesake>,
-    pub comment_only: usize,
+    pub comment_or_spacing_only: usize,
 }
 
 /// An added function and the paired functions whose only change is that
@@ -483,7 +483,7 @@ pub fn diff(old: &BTreeMap<FnKey, FnFacts>, new: &BTreeMap<FnKey, FnFacts>) -> D
             continue;
         };
         let c = compare(of, nf, &map);
-        d.comment_only += usize::from(c.comment_only);
+        d.comment_or_spacing_only += usize::from(c.comment_or_spacing_only);
         if !c.lines.is_empty() {
             d.changed.push(c);
         }

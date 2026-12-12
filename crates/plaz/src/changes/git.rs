@@ -80,9 +80,8 @@ pub(crate) fn bases(top: &Path) -> Result<Bases, &'static str> {
                 sha(&r).map(|_| (b.to_string(), r))
             })
         });
-    let on_default = default.as_ref().is_some_and(|(shown, r)| {
+    let on_default = default.as_ref().is_some_and(|(shown, _)| {
         branch.as_deref() == Some(format!("refs/heads/{shown}").as_str())
-            || (branch.is_some() && sha(r).as_deref() == Some(head.as_str()))
     });
     let merge_base = (default.as_ref()).and_then(|(_, r)| git(top, &["merge-base", "HEAD", r]));
     Ok(Bases {
@@ -110,7 +109,7 @@ pub(crate) fn tree(top: &Path, sha: &str) -> Result<tempfile::TempDir, Error> {
         .spawn()
         .map_err(io)?;
     let untar = Command::new("tar")
-        .arg("-x")
+        .args(["-x", "-f", "-"])
         .arg("-C")
         .arg(dir.path())
         .stdin(archive.stdout.take().expect("piped"))
