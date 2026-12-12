@@ -14,17 +14,60 @@ use page::Which;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// The tree of `sha` in `source`, built; `None`, with a warning, when it
-/// cannot be read.
-fn built(source: &Path, sha: &str) -> Option<Resolved> {
-    let read = || -> Result<Resolved, Error> {
+/// Per file of the map, a hash of its code outside charted functions.
+type Outside = BTreeMap<String, u64>;
+
+/// The tree of `sha` in `source`, built, with its `Outside`; `None`, with
+/// a warning, when it cannot be read.
+fn built(source: &Path, sha: &str) -> Option<(Resolved, Outside)> {
+    let read = || -> Result<(Resolved, Outside), Error> {
         let dir = git::tree(source, sha)?;
         let project = source::load(dir.path()).map_err(io(dir.path()))?;
-        Ok(resolve(project))
+        let r = resolve(project);
+        let outside = outside(&r, dir.path());
+        Ok((r, outside))
     };
     read()
         .map_err(|e| eprintln!("warning: commit {sha} not read: {e}"))
         .ok()
+}
+
+/// The hash of `text` with every non-whitespace character of the lines
+/// outside `fns` (1-based inclusive line ranges): blind to spacing, so an
+/// added function and the blank line before it change nothing.
+fn remainder(text: &str, fns: &[(usize, usize)]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    for (i, line) in text.lines().enumerate() {
+        if !fns.iter().any(|&(a, b)| (a..=b).contains(&(i + 1))) {
+            line.chars().filter(|c| !c.is_whitespace()).for_each(|c| c.hash(&mut h));
+        }
+    }
+    h.finish()
+}
+
+/// `Outside` of `r`, its files read from `dir`.
+fn outside(r: &Resolved, dir: &Path) -> Outside {
+    (r.project().files.iter())
+        .map(|(path, file)| {
+            let text = std::fs::read(dir.join(path)).unwrap_or_default();
+            let fns: Vec<(usize, usize)> = (file.flows.keys())
+                .map(|&i| (file.code.items[i].start_line, file.code.items[i].end_line))
+                .collect();
+            (path.clone(), remainder(&String::from_utf8_lossy(&text), &fns))
+        })
+        .collect()
+}
+
+/// The files, sorted, whose code outside functions differs between `old`
+/// and `new`; a file on one side only compares with an empty one.
+fn outside_changed(old: &Outside, new: &Outside) -> Vec<String> {
+    let empty = remainder("", &[]);
+    let keys: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    keys.into_iter()
+        .filter(|k| old.get(*k).unwrap_or(&empty) != new.get(*k).unwrap_or(&empty))
+        .cloned()
+        .collect()
 }
 
 /// The one line of a page whose commit `sha` could not be read.
@@ -48,10 +91,10 @@ pub fn refresh(source: &Path, vault: &Path, lock: &Lock) -> Result<Written, Erro
         .iter()
         .map(|w| bases.as_ref().ok().and_then(|b| page::base(b, *w)))
         .collect();
-    let mut old: BTreeMap<&str, Option<BTreeMap<FnKey, FnFacts>>> = BTreeMap::new();
+    let mut old: BTreeMap<&str, Option<(BTreeMap<FnKey, FnFacts>, Outside)>> = BTreeMap::new();
     for sha in olds.iter().flatten() {
         if !old.contains_key(sha) {
-            old.insert(sha, built(source, sha).map(|r| facts::facts(&r)));
+            old.insert(sha, built(source, sha).map(|(r, o)| (facts::facts(&r), o)));
         }
     }
     // (state line, body) of each page.
@@ -65,7 +108,7 @@ pub fn refresh(source: &Path, vault: &Path, lock: &Lock) -> Result<Written, Erro
         .collect();
     let readable = |sha: Option<&str>| sha.is_some_and(|s| old[s].is_some());
     if let (Ok(b), true) = (&bases, olds.iter().copied().any(readable)) {
-        let Some(r) = built(source, &b.head) else {
+        let Some((r, now)) = built(source, &b.head) else {
             for (t, sha) in texts.iter_mut().zip(&olds) {
                 if readable(*sha) {
                     t.0 = unread(&b.head);
@@ -88,8 +131,9 @@ pub fn refresh(source: &Path, vault: &Path, lock: &Lock) -> Result<Written, Erro
             ids,
         };
         for (t, sha) in texts.iter_mut().zip(&olds) {
-            if let Some(Some(o)) = sha.map(|s| &old[s]) {
-                t.1 = page::body(&diff::diff(o, &new), o, &head);
+            if let Some(Some((o, was))) = sha.map(|s| &old[s]) {
+                let outside = outside_changed(was, &now);
+                t.1 = page::body(&diff::diff(o, &new), o, &outside, &head);
             }
         }
     }

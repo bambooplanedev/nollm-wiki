@@ -278,8 +278,14 @@ fn short(qual: &str) -> &str {
     qual.rsplit("::").next().unwrap_or(qual)
 }
 
-/// The text under the state line of a page comparing `old` with HEAD.
-pub(crate) fn body(d: &Diff, old: &BTreeMap<FnKey, FnFacts>, head: &Head) -> String {
+/// The text under the state line of a page comparing `old` with HEAD;
+/// `outside`: the files whose code outside functions changed, sorted.
+pub(crate) fn body(
+    d: &Diff,
+    old: &BTreeMap<FnKey, FnFacts>,
+    outside: &[String],
+    head: &Head,
+) -> String {
     // A renamed function's signature line that differs only by the name
     // says what the rename line says; any other change keeps it.
     let renamed: BTreeMap<&FnKey, &FnKey> = d.renamed.iter().map(|(o, n)| (n, o)).collect();
@@ -320,10 +326,21 @@ pub(crate) fn body(d: &Diff, old: &BTreeMap<FnKey, FnFacts>, head: &Head) -> Str
             inline_code(&n.name.qual)
         ));
     }
-    if parts.is_empty() {
-        return "No logic changes.\n".to_string();
+    let mut out = if parts.is_empty() {
+        "No changes in function logic.\n".to_string()
+    } else {
+        parts.join(" · ") + "\n"
+    };
+    if !outside.is_empty() {
+        let files: Vec<String> = outside.iter().map(|f| inline_code(f)).collect();
+        out.push_str(&format!(
+            "Code outside functions changed in: {}.\n",
+            files.join(", ")
+        ));
     }
-    let mut out = parts.join(" · ") + "\n";
+    if parts.is_empty() {
+        return out;
+    }
     if !d.moved.is_empty() || !d.renamed.is_empty() {
         out.push_str("\n### Moves and renames\n");
         for (from, to, n) in &d.moved {
