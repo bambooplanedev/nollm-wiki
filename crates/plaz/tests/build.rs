@@ -1356,7 +1356,7 @@ fn a_language_without_hooks_still_has_a_page() {
 }
 
 #[test]
-fn a_click_from_a_nested_page_points_at_the_right_page() {
+fn a_nested_page_has_no_chart_clicks_and_links_by_wikilink() {
     let files = [
         ("src/lib.rs", "mod b;\nmod x;\n"),
         ("src/x.rs", "mod a;\n"),
@@ -1368,18 +1368,12 @@ fn a_click_from_a_nested_page_points_at_the_right_page() {
     ];
     let (_d, vault) = common::built(&files);
     let page = common::map_page(&vault, "map/src/x/a_rs");
-    let clicks: Vec<&str> = page
-        .lines()
-        .filter(|l| l.trim_start().starts_with("click "))
-        .collect();
-    assert_eq!(
-        clicks,
-        [
-            "    click n1 href \"../b_rs#helper\"",
-            "    click n2 href \"../b_rs#other\""
-        ],
+    assert!(
+        !page.lines().any(|l| l.trim_start().starts_with("click ")),
         "{page}"
     );
+    assert!(page.contains("[[map/src/b_rs#helper|helper]]"), "{page}");
+    assert!(page.contains("[[map/src/b_rs#other|other]]"), "{page}");
 }
 
 #[test]

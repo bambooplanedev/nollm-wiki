@@ -1,11 +1,11 @@
 use super::*;
 use crate::flow::testutil::{arm, branch, call, exit, flow_of, looping};
-use crate::model::NotDrawn;
+use crate::model::{FnId, NotDrawn};
 use wiki_code::model::CallVia;
 
 /// The node and edge lines of the chart of `steps`.
 fn drawn(steps: Vec<Step>) -> Vec<String> {
-    chart("f", "a.c", &flow_of(steps), &|_| String::new())
+    chart("f", "a.c", &flow_of(steps))
         .lines()
         .filter(|l| l.starts_with("    n"))
         .map(|l| l.trim().to_string())
@@ -272,14 +272,6 @@ fn calls_and_closures_in_a_post_are_counted() {
     );
 }
 
-#[test]
-fn relative_page_ids_climb_only_past_the_shared_directories() {
-    assert_eq!(relative("map/src/x/a_rs", "map/src/b_rs"), "../b_rs");
-    assert_eq!(relative("map/src/a_rs", "map/src/a_rs"), "a_rs");
-    assert_eq!(relative("map/a_rs", "map/src/x/b_rs"), "src/x/b_rs");
-    assert_eq!(relative("map/x/a_rs", "map/y/x"), "../y/x");
-}
-
 /// A call `text` at `bytes`, reaching `target` through `via`.
 fn at(text: &str, bytes: std::ops::Range<usize>, target: Target, via: CallVia) -> Step {
     let Step::Call(mut c) = call(text) else {
@@ -391,9 +383,9 @@ fn readable_is_the_node_cap_and_the_character_limit() {
 fn a_chart_over_the_cap_is_one_line() {
     // start + k exits (an exit leaves no open end, so no `end` node): k + 1 nodes
     let exits = |k: usize| flow_of((0..k).map(|_| exit(ExitKind::Return)).collect());
-    let at_cap = chart("f", "a.rs", &exits(MAX_NODES - 1), &|_| String::new());
+    let at_cap = chart("f", "a.rs", &exits(MAX_NODES - 1));
     assert!(at_cap.starts_with("```mermaid\n"));
-    let over = chart("f", "a.rs", &exits(MAX_NODES), &|_| String::new());
+    let over = chart("f", "a.rs", &exits(MAX_NODES));
     assert_eq!(
         over,
         format!(

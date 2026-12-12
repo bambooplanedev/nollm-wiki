@@ -1,7 +1,7 @@
 //! The render stage: one Markdown page per code file. Source text reaches a
 //! page only through the escaping function of its sink.
 
-use crate::chart::{chart, coverage, relative};
+use crate::chart::{chart, coverage};
 use crate::flow;
 use crate::model::{Bodiless, File, Flow, FnId, MapCall, Project, Target};
 use crate::names::Names;
@@ -129,18 +129,11 @@ pub fn render(
                 };
                 out.push_str(&locals(flow));
                 out.push_str(&called_from(p, names, &me));
-                let href = |t: &FnId| {
-                    format!(
-                        "{}#{}",
-                        relative(names.page(path), names.page(&t.path)),
-                        names.anchor(t)
-                    )
-                };
                 out.push('\n');
                 out.push_str(&outline(p, names, path, flow));
                 out.push_str(&format!(
                     "{}\n{}\n",
-                    chart(&it.qualified_name(), path, flow, &href),
+                    chart(&it.qualified_name(), path, flow),
                     coverage(flow)
                 ));
                 out.push_str(&calls(p, names, flow));

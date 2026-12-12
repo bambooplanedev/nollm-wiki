@@ -1,6 +1,6 @@
 //! The decision flowchart of one function and its coverage line.
 
-use crate::model::{Arm, Comment, ExitKind, Flow, FnId, MapCall, NotDrawn, Step, Target};
+use crate::model::{Arm, Comment, ExitKind, Flow, MapCall, NotDrawn, Step, Target};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -33,21 +33,6 @@ pub fn mermaid_label(s: &str) -> String {
     out
 }
 
-/// The page id `to` as a path from the directory of the page id `from`.
-pub(crate) fn relative(from: &str, to: &str) -> String {
-    let from: Vec<&str> = from.split('/').collect();
-    let from = &from[..from.len() - 1];
-    let to: Vec<&str> = to.split('/').collect();
-    let common = from
-        .iter()
-        .zip(&to[..to.len() - 1])
-        .take_while(|(a, b)| a == b)
-        .count();
-    let mut parts = vec![".."; from.len() - common];
-    parts.extend(&to[common..]);
-    parts.join("/")
-}
-
 /// Open ends of a path: a node and the label of the edge that leaves it.
 type Ends = Vec<(usize, Option<&'static str>)>;
 
@@ -64,9 +49,7 @@ struct Scope {
 
 struct Chart<'a> {
     path: &'a str,
-    href: &'a dyn Fn(&FnId) -> String,
     lines: Vec<String>,
-    clicks: Vec<String>,
     next: usize,
     /// Node lines drawn (subgraph lines not counted) and the diamonds among them.
     nodes: usize,
@@ -262,10 +245,6 @@ impl Chart<'_> {
                         texts: vec![c.text.clone()],
                     });
                 }
-                if let Target::Resolved(t) = &c.target {
-                    let href = (self.href)(t);
-                    self.clicks.push(format!("    click n{id} href \"{href}\""));
-                }
                 // A call that never returns is drawn as an exit after it;
                 // one not resolved yet (hidden) ends nothing: resolution
                 // clears `ends` for hidden calls, but charts of unresolved
@@ -419,9 +398,7 @@ impl Chart<'_> {
         }
         let mut scratch = Chart {
             path: self.path,
-            href: self.href,
             lines: Vec::new(),
-            clicks: Vec::new(),
             next: 1,
             nodes: 0,
             decisions: 0,
@@ -564,15 +541,12 @@ fn draw<'a>(
     name: &str,
     path: &'a str,
     flow: &Flow,
-    href: &'a dyn Fn(&FnId) -> String,
     closed: &'a RefCell<BTreeMap<*const Arm, bool>>,
     undrawn: &'a BTreeMap<(usize, usize), NotDrawn>,
 ) -> Chart<'a> {
     let mut c = Chart {
         path,
-        href,
         lines: Vec::new(),
-        clicks: Vec::new(),
         next: 0,
         nodes: 0,
         decisions: 0,
@@ -593,7 +567,7 @@ fn draw<'a>(
 /// `finally` a path falls into.
 pub(crate) fn in_line(flow: &Flow) -> BTreeSet<*const Step> {
     let (closed, undrawn) = (RefCell::new(BTreeMap::new()), undrawn(flow));
-    draw("", "", flow, &|_| String::new(), &closed, &undrawn).in_line
+    draw("", "", flow, &closed, &undrawn).in_line
 }
 
 /// The most nodes a chart draws: measured in Obsidian (docs/open-questions.md).
@@ -605,10 +579,10 @@ pub(crate) fn readable(nodes: usize, chars: usize) -> bool {
 }
 
 /// The fenced `mermaid` block of `flow` (only a notice when it is not `readable`), named `name`, in the file at
-/// `path`; `href` gives a resolved target's link from this page.
-pub(crate) fn chart(name: &str, path: &str, flow: &Flow, href: &dyn Fn(&FnId) -> String) -> String {
+/// `path`.
+pub(crate) fn chart(name: &str, path: &str, flow: &Flow) -> String {
     let (closed, undrawn) = (RefCell::new(BTreeMap::new()), undrawn(flow));
-    let mut c = draw(name, path, flow, href, &closed, &undrawn);
+    let mut c = draw(name, path, flow, &closed, &undrawn);
     // A nested flow is drawn beside the path: dotted edges tie it to the
     // calls that take it and to those that call it by name.
     // None from a call inside the subgraph: a nested function calling or
@@ -623,7 +597,7 @@ pub(crate) fn chart(name: &str, path: &str, flow: &Flow, href: &dyn Fn(&FnId) ->
         }
     });
     let mut body = String::from("flowchart TD\n");
-    for l in c.lines.iter().chain(&c.clicks) {
+    for l in &c.lines {
         body.push_str(l);
         body.push('\n');
     }
