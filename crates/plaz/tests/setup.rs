@@ -215,7 +215,7 @@ fn mode(path: &Path) -> u32 {
 fn the_hook_line_quotes_the_binary() {
     assert_eq!(
         hook_line(Path::new("/a b/it's/plaz")),
-        "{ [ \"$1\" = committed ] && [ -x '/a b/it'\\''s/plaz' ] && '/a b/it'\\''s/plaz' hook; } </dev/null >/dev/null 2>&1 & # plaz: map/changes"
+        "( { [ \"$1\" = committed ] && [ -x '/a b/it'\\''s/plaz' ] && '/a b/it'\\''s/plaz' hook; } </dev/null >/dev/null 2>&1 & ) # plaz: map/changes"
     );
     assert!(hook_line(bin()).ends_with(MARK));
 }
@@ -612,4 +612,22 @@ fn a_hooks_folder_linked_into_the_work_tree_is_not_written() {
         stdout(&o)
     );
     assert_eq!(read(shared.join("reference-transaction")), text);
+}
+
+#[test]
+fn both_earlier_hook_lines_are_replaced_where_they_stand() {
+    let exe = "'/old/plaz'";
+    for old in [
+        format!("[ \"$1\" = committed ] && [ -x {exe} ] && {exe} hook </dev/null >/dev/null 2>&1 & {MARK}"),
+        format!("{{ [ \"$1\" = committed ] && [ -x {exe} ] && {exe} hook; }} </dev/null >/dev/null 2>&1 & {MARK}"),
+    ] {
+        let d = committed();
+        let file = hook_file(d.path());
+        put(&file, format!("#!/bin/sh\necho a\n{old}\necho b\n"));
+        plaz(d.path(), &["--scope", "local"]);
+        assert_eq!(
+            read(&file),
+            format!("#!/bin/sh\necho a\n{}\necho b\n", hook_line(bin()))
+        );
+    }
 }

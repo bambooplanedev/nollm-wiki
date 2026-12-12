@@ -13,12 +13,13 @@ pub const MARK: &str = "# plaz: map/changes";
 /// plaz's line for the binary at `exe` (absolute), shell-quoted ('…', a '
 /// as '\''). On `committed` only, it starts `plaz hook` in the background,
 /// the whole list with all three streams on /dev/null (so git, which waits
-/// for the hook's stdout and stderr to close, does not wait), does nothing
-/// when the binary is gone, and never exits the script.
+/// for the hook's stdout and stderr to close, does not wait), in a subshell
+/// so it is no child of the script (a `wait` there does not wait for it),
+/// does nothing when the binary is gone, and never exits the script.
 pub fn hook_line(exe: &Path) -> String {
     let exe = format!("'{}'", exe.to_string_lossy().replace('\'', r"'\''"));
     format!(
-        "{{ [ \"$1\" = committed ] && [ -x {exe} ] && {exe} hook; }} </dev/null >/dev/null 2>&1 & {MARK}"
+        "( {{ [ \"$1\" = committed ] && [ -x {exe} ] && {exe} hook; }} </dev/null >/dev/null 2>&1 & ) {MARK}"
     )
 }
 

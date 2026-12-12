@@ -639,6 +639,36 @@ fn the_hook_does_nothing_without_a_map() {
 }
 
 #[test]
+fn a_user_hook_ending_in_wait_does_not_wait_for_plaz() {
+    let (d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    let done = d.path().join("done");
+    let slow = d.path().join("slow");
+    std::fs::write(
+        &slow,
+        format!("#!/bin/sh\nsleep 3\ntouch '{}'\n", done.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&slow, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let file = repo.join(".git/hooks/reference-transaction");
+    let line = plaz::changes::hook::hook_line(&slow);
+    std::fs::write(&file, format!("#!/bin/sh\n{line}\nwait\n")).unwrap();
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let start = std::time::Instant::now();
+    let o = common::git_command(&repo, &["commit", "--allow-empty", "-m", "two"])
+        .output()
+        .unwrap();
+    let took = start.elapsed();
+    assert!(o.status.success());
+    // the slow run ends before the test does
+    while !done.exists() {
+        assert!(start.elapsed().as_secs() < 30, "the slow plaz never ran");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+}
+
+#[test]
 fn a_slow_plaz_does_not_hold_a_piped_commit() {
     let (d, repo) = repo(&[("src/a.rs", PLACE_1)]);
     commit(&repo, "one");
