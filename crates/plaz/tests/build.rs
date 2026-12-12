@@ -1306,30 +1306,37 @@ fn hostile_owner_names_keep_slug_anchors() {
     );
 }
 
+/// `plaz::chart::MAX_NODES` is crate-private: the measured number, copied.
+const MAX_NODES_FIXTURE: usize = 20;
+
 #[test]
-fn huge_charts_are_whole_and_point_to_the_calls_list() {
-    // 600 edges: over what mermaid.js draws, under the character limit.
-    // Calls of a project function: each a node of its own.
-    let body = (0..600).fold(String::new(), |s, i| s + &format!("    g({i});\n"));
-    let src = |body| format!("fn f() {{\n{body}}}\nfn g(_: u32) {{}}\n");
-    let (_d, vault) = common::built(&[("src/a.rs", &src(body))]);
-    let page = common::map_page(&vault, "map/src/a_rs");
-    let chart = page.split("```mermaid\n").nth(1).unwrap();
-    assert!(chart.split_once("\n```\n").unwrap().0.contains("g(599)"));
-    assert!(page.contains("\n```\n\nThis chart exceeds the 500-edge limit of Mermaid.js renderers other than Obsidian's; the Calls list below is the complete view.\n"));
-    // over 50,000 characters no renderer draws it: no block, only the notice
-    let body = (0..3000).fold(String::new(), |s, i| s + &format!("    g({i});\n"));
-    let (_d, vault) = common::built(&[("src/a.rs", &src(body))]);
-    let page = common::map_page(&vault, "map/src/a_rs");
+fn a_chart_too_large_to_read_is_not_drawn_and_the_outline_and_calls_stay() {
+    // start + k resolved calls (each a node of its own) + end
+    let src = |k: usize| {
+        let body = (0..k).fold(String::new(), |s, i| s + &format!("    g({i});\n"));
+        format!("fn f() {{\n{body}}}\nfn g(_: u32) {{}}\n")
+    };
+    let (_d, vault) = common::built(&[("src/a.rs", &src(MAX_NODES_FIXTURE - 2))]);
     assert!(
-        !common::fn_block(&page, "f").contains("```mermaid"),
-        "{page}"
+        common::fn_block(&common::map_page(&vault, "map/src/a_rs"), "f").contains("```mermaid")
     );
-    assert!(page.contains("\nThis chart exceeds Mermaid's 50,000-character limit and is not drawn; the Calls list below is the complete view.\n"));
-    assert!(page.contains("g(2999)"), "the Calls list stays");
-    let (_d, vault) = common::built(&[("src/a.rs", F_SRC)]);
+    let (_d, vault) = common::built(&[("src/a.rs", &src(MAX_NODES_FIXTURE - 1))]);
     let page = common::map_page(&vault, "map/src/a_rs");
-    assert!(page.contains("```mermaid") && !page.contains("This chart exceeds"));
+    let f = common::fn_block(&page, "f");
+    assert!(!f.contains("```mermaid"));
+    assert!(f.contains(&format!(
+        "\nchart not drawn: 0 decisions, {} nodes; read the outline\n",
+        MAX_NODES_FIXTURE + 1
+    )));
+    assert!(
+        f.contains("- call `g(0)` → [[map/src/a_rs#g|g]]\n"),
+        "the outline keeps the links"
+    );
+    assert_eq!(
+        common::fn_section(&page, "f", "Calls").len(),
+        MAX_NODES_FIXTURE - 1
+    );
+    assert!(!page.contains("This chart exceeds"));
 }
 
 #[test]

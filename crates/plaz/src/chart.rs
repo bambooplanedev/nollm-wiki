@@ -68,7 +68,9 @@ struct Chart<'a> {
     lines: Vec<String>,
     clicks: Vec<String>,
     next: usize,
-    edges: usize,
+    /// Node lines drawn (subgraph lines not counted) and the diamonds among them.
+    nodes: usize,
+    decisions: usize,
     /// The loops around the step being drawn, innermost last.
     loops: Vec<Scope>,
     /// The breakable branches around the step being drawn, innermost last:
@@ -119,6 +121,8 @@ impl Chart<'_> {
     /// `text`, with an edge from each of `from`.
     fn node(&mut self, shape: (&str, &str), text: &str, from: &[(usize, Option<&str>)]) -> usize {
         let id = self.id();
+        self.nodes += 1;
+        self.decisions += usize::from(shape == ("{", "}"));
         self.lines.push(node_line(id, shape, text));
         self.edges_to(from, id);
         id
@@ -127,7 +131,6 @@ impl Chart<'_> {
     fn edges_to(&mut self, from: &[(usize, Option<&str>)], to: usize) {
         self.run = None;
         for (f, label) in from {
-            self.edges += 1;
             self.lines.push(match label {
                 Some(l) => format!("    n{f} -->|{l}| n{to}"),
                 None => format!("    n{f} --> n{to}"),
@@ -141,7 +144,6 @@ impl Chart<'_> {
             return;
         };
         let id = self.node(("[/", "\\]"), &text, &[]);
-        self.edges += 1;
         self.lines.push(format!("    n{at} -.- n{id}"));
     }
 
@@ -175,7 +177,6 @@ impl Chart<'_> {
     fn dotted(&mut self, from: &Range<usize>, label: &str, to: &Range<usize>) {
         let at = |r: &Range<usize>| self.placed.get(&(r.start, r.end)).copied();
         if let (Some(f), Some(t)) = (at(from), at(to)) {
-            self.edges += 1;
             self.lines.push(format!("    n{f} -.->|{label}| n{t}"));
         }
     }
@@ -422,7 +423,8 @@ impl Chart<'_> {
             lines: Vec::new(),
             clicks: Vec::new(),
             next: 1,
-            edges: 0,
+            nodes: 0,
+            decisions: 0,
             loops: Vec::new(),
             branches: Vec::new(),
             closed: self.closed,
@@ -572,7 +574,8 @@ fn draw<'a>(
         lines: Vec::new(),
         clicks: Vec::new(),
         next: 0,
-        edges: 0,
+        nodes: 0,
+        decisions: 0,
         loops: Vec::new(),
         branches: Vec::new(),
         closed,
@@ -593,8 +596,15 @@ pub(crate) fn in_line(flow: &Flow) -> BTreeSet<*const Step> {
     draw("", "", flow, &|_| String::new(), &closed, &undrawn).in_line
 }
 
-/// The fenced `mermaid` block of `flow` (only a notice when it is over 50,000
-/// characters), named `name`, in the file at
+/// The most nodes a chart draws: measured in Obsidian (docs/open-questions.md).
+pub(crate) const MAX_NODES: usize = 20;
+
+/// Whether a chart of `nodes` nodes and `chars` characters is readable.
+pub(crate) fn readable(nodes: usize, chars: usize) -> bool {
+    nodes <= MAX_NODES && chars <= 50_000
+}
+
+/// The fenced `mermaid` block of `flow` (only a notice when it is not `readable`), named `name`, in the file at
 /// `path`; `href` gives a resolved target's link from this page.
 pub(crate) fn chart(name: &str, path: &str, flow: &Flow, href: &dyn Fn(&FnId) -> String) -> String {
     let (closed, undrawn) = (RefCell::new(BTreeMap::new()), undrawn(flow));
@@ -620,14 +630,13 @@ pub(crate) fn chart(name: &str, path: &str, flow: &Flow, href: &dyn Fn(&FnId) ->
     body.push_str(
         "    classDef oneof stroke-dasharray: 5 5\n    classDef hidden stroke-dasharray: 2 2\n",
     );
-    if body.chars().count() > 50_000 {
-        return "This chart exceeds Mermaid's 50,000-character limit and is not drawn; the Calls list below is the complete view.\n".into();
+    if !readable(c.nodes, body.chars().count()) {
+        return format!(
+            "chart not drawn: {} decisions, {} nodes; read the outline\n",
+            c.decisions, c.nodes
+        );
     }
-    let mut out = format!("```mermaid\n{body}```\n");
-    if c.edges > 500 {
-        out.push_str("\nThis chart exceeds the 500-edge limit of Mermaid.js renderers other than Obsidian's; the Calls list below is the complete view.\n");
-    }
-    out
+    format!("```mermaid\n{body}```\n")
 }
 
 /// The flow's calls by form and its constructs not drawn, nested flows

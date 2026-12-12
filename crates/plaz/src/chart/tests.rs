@@ -379,3 +379,26 @@ fn a_run_longer_than_eight_calls_is_split() {
     );
     assert_eq!(lines[3], "n2[/\"s8()<br/>s9()\"/]");
 }
+
+#[test]
+fn readable_is_the_node_cap_and_the_character_limit() {
+    assert!(readable(MAX_NODES, 50_000));
+    assert!(!readable(MAX_NODES + 1, 10));
+    assert!(!readable(5, 50_001));
+}
+
+#[test]
+fn a_chart_over_the_cap_is_one_line() {
+    // start + k exits (an exit leaves no open end, so no `end` node): k + 1 nodes
+    let exits = |k: usize| flow_of((0..k).map(|_| exit(ExitKind::Return)).collect());
+    let at_cap = chart("f", "a.rs", &exits(MAX_NODES - 1), &|_| String::new());
+    assert!(at_cap.starts_with("```mermaid\n"));
+    let over = chart("f", "a.rs", &exits(MAX_NODES), &|_| String::new());
+    assert_eq!(
+        over,
+        format!(
+            "chart not drawn: 0 decisions, {} nodes; read the outline\n",
+            MAX_NODES + 1
+        )
+    );
+}
