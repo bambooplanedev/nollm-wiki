@@ -14,6 +14,8 @@ use page::Which;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+type Facts = BTreeMap<FnKey, FnFacts>;
+
 /// Per file of the map, a hash of its code outside charted functions.
 type Outside = BTreeMap<String, u64>;
 
@@ -96,7 +98,7 @@ pub fn refresh(source: &Path, vault: &Path, lock: &Lock) -> Result<Written, Erro
         .iter()
         .map(|w| bases.as_ref().ok().and_then(|b| page::base(b, *w)))
         .collect();
-    let mut old: BTreeMap<&str, Option<(BTreeMap<FnKey, FnFacts>, Outside)>> = BTreeMap::new();
+    let mut old: BTreeMap<&str, Option<(Facts, Outside)>> = BTreeMap::new();
     for sha in olds.iter().flatten() {
         if !old.contains_key(sha) {
             old.insert(sha, built(source, sha).map(|(r, o)| (facts::facts(&r), o)));
