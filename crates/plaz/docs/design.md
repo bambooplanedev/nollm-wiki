@@ -23,17 +23,18 @@ plaz depends on `wiki-code` only: a crate in this workspace, used by path, that 
 
 ## What it shows
 
-No end-to-end flows and no entry points: the map never claims which path a run takes through the functions. Each function gets a section with:
+No end-to-end flows and no entry points: the map never claims which path a run takes through the functions. Every page starts with its title as a heading. Each function gets a section with:
 
 1. **Level**, right under the signature, only for a function the index expands under a function no charted function calls: the depth at which it does (0 for that one), as `Level 2 in the index`, "index" linking to that index page.
 2. **Locals**, under the signature and the level line: the names the body declares, parameters left out (they are in the signature), sorted by name, each with its type where the code writes one (`item: Entry`). Python `global` and `nonlocal` names go on an `Outside names:` line instead. No line when there are none. A nested function's or closure's names stay with its own sub-chart and are not listed.
 3. **Called from**: the functions that call it, each linking to its chart, split into "certainly calls" and "may call (if this `get` is this one)".
-4. **Decision flowchart** (UML activity, Mermaid) of the body: every `if` / `else if` / `switch` / `match` arm is a diamond holding the literal condition code and the whole comment attached to it; actions and calls in order; call nodes are clickable where the renderer allows.
-5. **Calls**: the callees as a plain wikilink list (guaranteed navigation in Obsidian and Quartz).
+4. **Outline**, a nested list above the chart: the text form of what the chart draws, with every decision, its literal condition and every call link. `else if` and `match` arms are siblings. It is the readable form when the chart is large and the accessible form of the chart.
+5. **Decision flowchart** (UML activity, Mermaid) of the body: every `if` / `else if` / `switch` / `match` arm is a diamond holding the literal condition code and the whole comment attached to it; actions and calls in order. It is drawn only when it has at most 20 nodes (`MAX_NODES`) and 50,000 characters; otherwise one line `chart not drawn: N decisions, M nodes; read the outline` stands in its place. The threshold is measured (open-questions.md, "Chart threshold"). Nodes carry no click links: no click form opens a note in Obsidian (measured); the links are in the outline and the Calls list. The chart's accessible title is the function's name.
+6. **Calls**: the callees as a plain wikilink list (guaranteed navigation in Obsidian and Quartz).
 
 The person builds the path by moving up and down between charts. The map makes no claim it cannot back.
 
-**Index pages** (owner decision, 2026-11-26) are the way in from the top. They re-list, top down, only the links the function sections already state as certain (a single link in **Calls**), and claim nothing of their own: cross-function edges are where a map lies, so no edge is added, guessed or followed through "one of". `map/index.md` lists the top directories, each with the count of functions its page lists, and carries the trees that start in the files at the top of the tree; each top directory has `map/index/<dir>.md`, holding the trees that start in its files. A page has up to four sections, each grouped by file:
+**Index pages** (owner decision, 2026-11-26) are the way in from the top. They re-list, top down, only the links the function sections already state as certain (a single link in **Calls**), and claim nothing of their own: cross-function edges are where a map lies, so no edge is added, guessed or followed through "one of". `map/index.md` lists the top directories, each with the count of functions its page lists, and carries the trees that start in the files at the top of the tree; each top directory has `map/index/<dir>.md`, holding the trees that start in its files. Trees stop indenting past level 9 (`INDENT_CAP`, measured in Obsidian); a deeper line starts with `↳N`, its level. A page has up to four sections, each grouped by file:
 
 - **Not called by any charted function**: these functions, each with what it certainly calls nested under it, in the order of its Calls list.
 - **Called only by calls that may be another function**: the functions whose only callers are "may call", the same way.
@@ -69,7 +70,7 @@ Against any commit, default HEAD (uncommitted work vs last commit). plaz would e
 
 ## Output
 
-Markdown pages with Mermaid, written by default into `<source>/.nollm-wiki/map/`, beside the pages of `wiki`, or into a vault given with `--vault`, with references to code as wikilinks to the wiki's code pages when that vault has them and as plain `path:start-end` otherwise. Quartz builds them into a browser site (the main human view); Obsidian opens them as a vault. The pages are for people: `plaz setup` tells agents nothing about them. plaz emits Quartz-compatible content; it does not ship or run Quartz. One vault holds the map of one source tree: a build that finds no code file warns and leaves the vault as it is.
+Markdown pages with Mermaid, written by default into `<source>/.nollm-wiki/map/`, beside the pages of `wiki`, or into a vault given with `--vault`, with references to code as wikilinks to the wiki's code pages when that vault has them and as plain `path:start-end` otherwise. Obsidian opens them as a vault and is the main view; Quartz can build them into a browser site, but nothing in plaz is tuned to it. The pages are for people: `plaz setup` tells agents nothing about them. plaz emits Quartz-compatible content; it does not ship or run Quartz. One vault holds the map of one source tree: a build that finds no code file warns and leaves the vault as it is.
 
 ## Non-goals
 
@@ -102,9 +103,9 @@ Decided by the owner:
 Made during design (open to change):
 - Change baseline HEAD by default.
 - Comments shown whole up to a line cap, then a link to the lines; never cut to the first sentence.
-- Charts complete in what they decide: every decision, exit and call that links or reads "one of" is a node; only calls that repeat what another node says are left out or put together (see "Call targets"), and the Calls list stays the complete view. No collapsing of large functions: a chart over Mermaid's 50,000-character limit is not drawn, and a notice points to the Calls list.
+- Charts complete in what they decide: every decision, exit and call that links or reads "one of" is a node; only calls that repeat what another node says are left out or put together (see "Call targets"), and the Calls list stays the complete view. No collapsing of large functions: every function has its outline, and its chart is drawn only when readable in Obsidian (20 nodes, 50,000 characters, measured); otherwise a notice points to the outline.
 - Python nested defs and closures drawn as their own sub-charts.
-- Mermaid output escaped (quotes, `{}`, `<>`, `|`, `\`, `:`, `$`) and validated with mermaid-cli in tests; clicks checked in Quartz and Obsidian, with the wikilink list as the fallback.
+- Mermaid output escaped (quotes, `{}`, `<>`, `|`, `\`, `:`, `$`) and validated with mermaid-cli in tests; chart node clicks measured in Obsidian: none opens a note, so charts carry no click links and the outline and the Calls list hold the links.
 - Measurement gate before release, on projects not used to design this: zero wrong "resolved" links, every "one of" contains the true target or is "hidden", every diamond's text equals the source.
 
 ## Constraints
