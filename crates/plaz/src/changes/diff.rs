@@ -1,7 +1,7 @@
 //! Old and new functions compared.
 
 use super::facts::{Call, DecKind, FnFacts, FnKey, Seg, Tgt};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
@@ -264,4 +264,117 @@ fn group<'a, G: Ord>(
         out.entry(by(k)).or_default().1.push(k);
     }
     out
+}
+
+/// The smallest body (in `CodeHash::body_len` characters) a rename is
+/// detected for: the measured simulation's default.
+pub const MIN_RENAME_BODY: usize = 200;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Diff {
+    /// Paired functions with lines, by (path, new start line).
+    pub changed: Vec<FnChange>,
+    pub added: Vec<FnKey>,
+    pub removed: Vec<FnKey>,
+    /// (old path, new path, count), one per file pair.
+    pub moved: Vec<(String, String, usize)>,
+    pub renamed: Vec<(FnKey, FnKey)>,
+    pub comment_only: usize,
+}
+
+/// Old and new functions compared, moves and renames detected first: a
+/// moved function keeps its qualified name, unique among the removed and
+/// among the added; a renamed one has a body of `MIN_RENAME_BODY` or more
+/// characters whose hash is unique among all old and all new functions.
+/// Old call targets are compared through that map, so callers of a moved
+/// function are not listed. A same-file "move" (an overload whose
+/// parameters changed) is paired, not counted as moved.
+pub fn diff(old: &BTreeMap<FnKey, FnFacts>, new: &BTreeMap<FnKey, FnFacts>) -> Diff {
+    let p = pair_by_identity(old, new);
+    let mut map: BTreeMap<FnKey, FnKey> = p.pairs.into_iter().collect();
+    let (mut removed, mut added) = (p.removed, p.added);
+    let mut moved: BTreeMap<(String, String), usize> = BTreeMap::new();
+    let mut to = BTreeSet::new();
+    for (o, n) in unique_by_qual(&removed, &added) {
+        if o.path != n.path {
+            *moved.entry((o.path.clone(), n.path.clone())).or_default() += 1;
+        }
+        to.insert(n.clone());
+        map.insert(o, n);
+    }
+    removed.retain(|k| !map.contains_key(k));
+    added.retain(|k| !to.contains(k));
+    let bodies = |side: &BTreeMap<FnKey, FnFacts>| {
+        let mut n: BTreeMap<u64, usize> = BTreeMap::new();
+        for f in side.values() {
+            *n.entry(f.hash.body).or_default() += 1;
+        }
+        n
+    };
+    let (ob, nb) = (bodies(old), bodies(new));
+    let mut renamed = vec![];
+    added.retain(|n| {
+        let h = new[n].hash;
+        if h.body_len < MIN_RENAME_BODY || nb[&h.body] != 1 || ob.get(&h.body) != Some(&1) {
+            return true;
+        }
+        let Some(at) = removed.iter().position(|o| old[o].hash.body == h.body) else {
+            return true;
+        };
+        let o = removed.remove(at);
+        map.insert(o.clone(), n.clone());
+        renamed.push((o, n.clone()));
+        false
+    });
+    // A call may resolve to a declaration (a C/C++ prototype with no
+    // definition in the project): those keys follow the move rule too.
+    let (od, nd) = (declarations(old), declarations(new));
+    let gone: Vec<FnKey> = od.difference(&nd).cloned().collect();
+    let came: Vec<FnKey> = nd.difference(&od).cloned().collect();
+    map.extend(unique_by_qual(&gone, &came));
+    let mut d = Diff {
+        added,
+        removed,
+        moved: moved.into_iter().map(|((o, n), c)| (o, n, c)).collect(),
+        renamed,
+        ..Diff::default()
+    };
+    for (o, n) in &map {
+        let (Some(of), Some(nf)) = (old.get(o), new.get(n)) else {
+            continue;
+        };
+        let c = compare(of, nf, &map);
+        d.comment_only += usize::from(c.comment_only);
+        if !c.lines.is_empty() {
+            d.changed.push(c);
+        }
+    }
+    d.changed
+        .sort_by_key(|c| (c.key.path.clone(), new[&c.key].start));
+    d
+}
+
+/// The pairs of `removed` and `added` sharing a qualified name that each
+/// side holds once.
+fn unique_by_qual(removed: &[FnKey], added: &[FnKey]) -> Vec<(FnKey, FnKey)> {
+    group(removed, added, |k| k.qual.clone())
+        .into_values()
+        .filter_map(|(o, n)| match (&o[..], &n[..]) {
+            ([o], [n]) => Some(((*o).clone(), (*n).clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The keys of uncharted items (`nth == 0`) the calls of `side` resolve to.
+fn declarations(side: &BTreeMap<FnKey, FnFacts>) -> BTreeSet<FnKey> {
+    let targets = side
+        .values()
+        .flat_map(|f| &f.calls)
+        .flat_map(|c| match &c.target {
+            Tgt::Resolved(k) => std::slice::from_ref(k),
+            Tgt::OneOf(ks, _) => ks.as_slice(),
+            Tgt::Outside | Tgt::Hidden | Tgt::Local { .. } => &[],
+        });
+    targets.filter(|k| k.nth == 0).cloned().collect()
 }

@@ -1,4 +1,4 @@
-use super::diff::{compare, pair_by_identity, FnChange, Line, Mark};
+use super::diff::{compare, diff, pair_by_identity, FnChange, Line, Mark, MIN_RENAME_BODY};
 use super::facts::{facts, params, DecKind, FnFacts, FnKey, Seg, Tgt};
 use std::collections::BTreeMap;
 
@@ -453,4 +453,143 @@ fn a_python_dedent_is_listed() {
         "f",
     );
     assert_eq!(c.lines, [Line::OutsideCode { start: 1, end: 4 }]);
+}
+
+fn diff_of(old: &[(&str, &str)], new: &[(&str, &str)]) -> super::diff::Diff {
+    diff(&facts_of(old), &facts_of(new))
+}
+
+const LIB: (&str, &str) = ("src/lib.rs", "mod a;\nmod b;\nmod c;\n");
+
+#[test]
+fn a_moved_function_is_one_line_per_file_pair_and_its_callers_are_silent() {
+    let fns = "pub fn helper() {\n    let x = 1;\n}\npub fn other() {\n    let y = 2;\n}\n";
+    let d = diff_of(
+        &[
+            LIB,
+            ("src/a.rs", fns),
+            (
+                "src/b.rs",
+                "fn run() {\n    crate::a::helper();\n    crate::a::other();\n}\n",
+            ),
+        ],
+        &[
+            LIB,
+            ("src/c.rs", fns),
+            (
+                "src/b.rs",
+                "fn run() {\n    crate::c::helper();\n    crate::c::other();\n}\n",
+            ),
+        ],
+    );
+    assert_eq!(d.moved, [("src/a.rs".into(), "src/c.rs".into(), 2)]);
+    assert_eq!((d.added.len(), d.removed.len()), (0, 0));
+    let [run] = &d.changed[..] else {
+        panic!("{:?}", d.changed)
+    };
+    assert_eq!(run.key.qual, "run");
+    assert!(
+        run.lines.iter().all(|l| matches!(l, Line::Call { .. })),
+        "{:?}",
+        run.lines
+    );
+}
+
+#[test]
+fn a_pure_move_lists_no_caller() {
+    let d = diff_of(
+        &[
+            LIB,
+            ("src/a.rs", "pub fn helper() {\n    let x = 1;\n}\n"),
+            (
+                "src/b.rs",
+                "use crate::a::helper;\nfn run() {\n    helper();\n}\n",
+            ),
+        ],
+        &[
+            LIB,
+            ("src/c.rs", "pub fn helper() {\n    let x = 1;\n}\n"),
+            (
+                "src/b.rs",
+                "use crate::c::helper;\nfn run() {\n    helper();\n}\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        (d.changed, d.moved),
+        (vec![], vec![("src/a.rs".into(), "src/c.rs".into(), 1)])
+    );
+}
+
+#[test]
+fn a_caller_of_a_moved_prototype_is_silent() {
+    let run = |h: &str| format!("#include \"{h}\"\nvoid run() {{ helper(); }}\n");
+    let d = diff_of(
+        &[("a.h", "void helper();\n"), ("b.cpp", &run("a.h"))],
+        &[("c.h", "void helper(int x = 0);\n"), ("b.cpp", &run("c.h"))],
+    );
+    assert_eq!(d.changed, []);
+}
+
+/// A body of more than `MIN_RENAME_BODY` characters when `long`.
+fn body(long: bool) -> String {
+    let n = if long { MIN_RENAME_BODY / 5 } else { 2 };
+    "    let v = 1;\n".repeat(n)
+}
+
+#[test]
+fn a_rename_needs_a_unique_body_above_the_minimum() {
+    for long in [true, false] {
+        let b = body(long);
+        let d = diff_of(
+            &[("a.rs", &format!("fn f() {{\n{b}}}\n"))],
+            &[("b.rs", &format!("fn g() {{\n{b}}}\n"))],
+        );
+        let names = |ks: &[FnKey]| ks.iter().map(|k| k.qual.clone()).collect::<Vec<_>>();
+        let renamed: Vec<_> = d
+            .renamed
+            .iter()
+            .map(|(o, n)| (o.qual.as_str(), n.path.as_str(), n.qual.as_str()))
+            .collect();
+        if long {
+            assert_eq!(renamed, [("f", "b.rs", "g")]);
+            assert!(d.added.is_empty() && d.removed.is_empty());
+        } else {
+            assert_eq!(renamed, []);
+            assert_eq!(
+                (names(&d.removed), names(&d.added)),
+                (vec!["f".to_string()], vec!["g".to_string()])
+            );
+        }
+    }
+}
+
+#[test]
+fn two_bodies_alike_are_no_rename() {
+    let b = body(true);
+    let d = diff_of(
+        &[("a.rs", &format!("fn f() {{\n{b}}}\nfn h() {{\n{b}}}\n"))],
+        &[("a.rs", &format!("fn g() {{\n{b}}}\n"))],
+    );
+    assert_eq!((d.renamed.len(), d.removed.len(), d.added.len()), (0, 2, 1));
+}
+
+#[test]
+fn an_overload_with_new_parameters_is_paired_not_moved() {
+    let d = diff_of(
+        &[(
+            "a.cpp",
+            "int put(int v) { return v; }\nint put(double v) { return 1; }\n",
+        )],
+        &[(
+            "a.cpp",
+            "int put(int v) { return v; }\nint put(long v) { return 1; }\n",
+        )],
+    );
+    assert_eq!((d.moved, d.added, d.removed), (vec![], vec![], vec![]));
+    let lines: Vec<_> = d.changed.iter().flat_map(|c| &c.lines).collect();
+    assert!(
+        matches!(&lines[..], [Line::Signature { new, .. }] if new == "int put(long v)"),
+        "{lines:?}"
+    );
 }
