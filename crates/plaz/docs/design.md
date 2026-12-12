@@ -96,7 +96,7 @@ Decided by the owner:
 - Index pages from the top down (2026-11-26), re-listing certain links only; this revisits the earlier "no entry points" rule, whose reason stands.
 - Lighter charts (2026-11-26): chain steps and `Some`/`Ok`/`Err` wrappers outside the project are not drawn, the Calls list and the coverage line still name them, and runs of calls that link nowhere share a node, a line each; this revisits the earlier "charts complete, no collapsing" rule.
 - State diagrams in the simple shape; sequence diagrams deferred.
-- Obsidian is the main view (owner decision, revised 2026-12-12; earlier: a browser view through Quartz). Quartz builds the pages but is not a target of rendering work. Agents get no access: the pages are for people.
+- Obsidian is the main view (owner decision, revised 2026-12-12; earlier: a browser view through Quartz). Quartz builds the pages but is not a target of rendering work. Agent access too (planned, see open-questions.md).
 - No stored history; compare with commits on demand.
 - A tool of its own, depending on the code layer of `wiki` (`wiki-code`) as a library; it began in a repository of its own and is now a crate of this workspace, depending on it by path.
 
