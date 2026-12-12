@@ -579,3 +579,37 @@ fn removing_takes_plazs_line_out_of_a_disabled_hook_too() {
         assert!(!file.exists(), "{args:?}");
     }
 }
+
+#[test]
+fn a_hooks_folder_linked_into_the_work_tree_is_not_written() {
+    let d = committed();
+    let shared = d.path().join("tools/hooks");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::remove_dir_all(d.path().join(".git/hooks")).unwrap();
+    std::os::unix::fs::symlink("../tools/hooks", d.path().join(".git/hooks")).unwrap();
+    let why = "is in a hooks folder outside the git directory";
+    let o = plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(
+        stdout(&o).contains(&not_written(d.path(), why)),
+        "{}",
+        stdout(&o)
+    );
+    assert!(!shared.join("reference-transaction").exists());
+
+    // a line the user added stays: remove prints it
+    let text = format!("#!/bin/sh\n{}\n", hook_line(bin()));
+    put(&shared.join("reference-transaction"), &text);
+    let o = plaz(d.path(), &["--remove"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(
+        stdout(&o).contains(&format!(
+            "hook: {} {why}; remove this line from it:\n{}\n",
+            hook_file(d.path()).display(),
+            hook_line(bin())
+        )),
+        "{}",
+        stdout(&o)
+    );
+    assert_eq!(read(shared.join("reference-transaction")), text);
+}

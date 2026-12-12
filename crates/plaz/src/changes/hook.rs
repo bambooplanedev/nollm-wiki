@@ -48,8 +48,12 @@ pub enum Installed {
 /// What plaz writes into a new hook file before its line.
 const NEW: &str = "#!/bin/sh\n";
 
+/// Why plaz leaves a hook file to the user whose hooks folder resolves
+/// outside the git directory (a symlink into the work tree, say).
+const LINKED_OUT: &str = "is in a hooks folder outside the git directory";
+
 /// The hook file of the repository at `source`, or why there is none to
-/// write (`HooksPath` carrying `line`).
+/// write (`HooksPath` and `Manual` carrying `line`).
 fn hook_file(source: &Path, line: String) -> Result<PathBuf, Installed> {
     let top = git(source, &["rev-parse", "--show-toplevel"]).ok_or(Installed::NotGit)?;
     if std::fs::canonicalize(source).ok() != Some(PathBuf::from(top)) {
@@ -59,8 +63,23 @@ fn hook_file(source: &Path, line: String) -> Result<PathBuf, Installed> {
         let dir = source.join(dir);
         return Err(Installed::HooksPath { dir, line });
     }
-    let common = git(source, &["rev-parse", "--git-common-dir"]).ok_or(Installed::NotGit)?;
-    Ok(source.join(common).join("hooks/reference-transaction"))
+    let common =
+        source.join(git(source, &["rev-parse", "--git-common-dir"]).ok_or(Installed::NotGit)?);
+    let hooks = common.join("hooks");
+    let file = hooks.join("reference-transaction");
+    // absent: plaz creates it inside `common`; a dangling link: outside
+    let inside = match std::fs::canonicalize(&hooks) {
+        Ok(h) => std::fs::canonicalize(&common).is_ok_and(|c| h.starts_with(c)),
+        Err(_) => !std::fs::symlink_metadata(&hooks).is_ok_and(|m| m.file_type().is_symlink()),
+    };
+    if !inside {
+        return Err(Installed::Manual {
+            file,
+            why: LINKED_OUT,
+            line,
+        });
+    }
+    Ok(file)
 }
 
 /// A script with no `#!` line, or one naming a POSIX-like shell, directly
@@ -197,6 +216,9 @@ pub fn uninstall(source: &Path) -> Result<Option<Installed>, Error> {
         Err(Installed::HooksPath { dir, .. }) => {
             let line = ours(&dir.join("reference-transaction"));
             return Ok(line.map(|line| Installed::HooksPath { dir, line }));
+        }
+        Err(Installed::Manual { file, why, .. }) => {
+            return Ok(ours(&file).map(|line| Installed::Manual { file, why, line }));
         }
         Err(_) => return Ok(None),
     };
