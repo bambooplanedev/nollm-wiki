@@ -69,7 +69,7 @@ fn outside(r: &Resolved, dir: &Path) -> Outside {
         .collect()
 }
 
-/// The files, sorted, whose code outside functions differs between `old`
+/// The files, sorted, whose code or comments outside functions differs between `old`
 /// and `new`; a file on one side only compares with an empty one.
 fn outside_changed(old: &Outside, new: &Outside) -> Vec<String> {
     let empty = remainder("", &[]);
