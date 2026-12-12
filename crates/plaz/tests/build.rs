@@ -3396,7 +3396,9 @@ fn index_tree() -> [(&'static str, &'static str); 3] {
     ]
 }
 
-const INTRO: &str = "Every charted function, from the top down, following only the calls the map reads as certain (a single link in a page's **Calls**); a call that may be one of several functions is not followed. Each function is expanded once, at the shallowest depth the first section reaches it, or else where a later section first reaches it; its last line, \"also calls\", lists the functions it calls that are not expanded under it. A function listed as not called may still be called through a value, a trait or virtual call, a macro, an attribute, or from outside the project.";
+const INDENT_CAP_FIXTURE: usize = 9;
+
+const INTRO: &str = "Every charted function, from the top down, following only the calls the map reads as certain (a single link in a page's **Calls**); a call that may be one of several functions is not followed. Each function is expanded once, at the shallowest depth the first section reaches it, or else where a later section first reaches it; its last line, \"also calls\", lists the functions it calls that are not expanded under it. A function listed as not called may still be called through a value, a trait or virtual call, a macro, an attribute, or from outside the project. Past level 9 a line is not indented further and starts with its level, ↳N.";
 
 #[test]
 fn the_index_lists_every_charted_function_from_the_top_down() {
@@ -3727,4 +3729,40 @@ fn every_page_starts_with_its_title_as_a_heading() {
     );
     assert!(common::map_page(&vault, "map/index").contains("\n---\n# Index\n"));
     assert!(common::map_page(&vault, "map/index/src").contains("\n---\n# Index · src\n"));
+}
+
+#[test]
+fn index_lines_past_the_cap_keep_their_level_and_order() {
+    // a certain chain s0 -> s1 -> … -> s15 in src/a.rs, s0 called by nothing;
+    // s15 also calls s14, which is expanded above it
+    let src = (0..16)
+        .map(|i| match i {
+            15 => "pub fn s15() { s14(); }\n".to_string(),
+            _ => format!("pub fn s{i}() {{ s{}(); }}\n", i + 1),
+        })
+        .collect::<String>();
+    let (_d, vault) = common::built(&[("src/a.rs", &src)]);
+    let lines = common::index_section(
+        &vault,
+        "map/index/src",
+        "Not called by any charted function",
+    );
+    let cap = INDENT_CAP_FIXTURE;
+    let mark = |d: usize| {
+        if d > cap {
+            format!("↳{d} ")
+        } else {
+            String::new()
+        }
+    };
+    for (d, l) in lines.iter().skip(1).take(16).enumerate() {
+        let pad = "  ".repeat(d.min(cap));
+        assert_eq!(*l, format!("{pad}- {}[[map/src/a_rs#s{d}|s{d}]]", mark(d)));
+    }
+    let also = format!(
+        "{}- {}also calls: [[map/src/a_rs#s14|s14]]",
+        "  ".repeat(cap),
+        mark(16)
+    );
+    assert_eq!(lines[17], also);
 }

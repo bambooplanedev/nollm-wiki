@@ -8,6 +8,24 @@ use crate::names::{Names, INDEX};
 use crate::render::{inline_code, link, link_text, md_text, yaml_str, Page};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+/// The depth past which a line is not indented further, as measured in
+/// Obsidian: names stay on one line down to this depth.
+const INDENT_CAP: usize = 9;
+
+fn intro() -> String {
+    format!("{INTRO} Past level {INDENT_CAP} a line is not indented further and starts with its level, ↳N.")
+}
+
+/// The indent and the `↳N ` mark of a line at `depth`.
+fn lead(depth: usize) -> (String, String) {
+    let mark = if depth > INDENT_CAP {
+        format!("↳{depth} ")
+    } else {
+        String::new()
+    };
+    ("  ".repeat(depth.min(INDENT_CAP)), mark)
+}
+
 const INTRO: &str = "Every charted function, from the top down, following only the calls the map reads as certain (a single link in a page's **Calls**); a call that may be one of several functions is not followed. Each function is expanded once, at the shallowest depth the first section reaches it, or else where a later section first reaches it; its last line, \"also calls\", lists the functions it calls that are not expanded under it. A function listed as not called may still be called through a value, a trait or virtual call, a macro, an attribute, or from outside the project.";
 
 pub struct Index {
@@ -161,12 +179,13 @@ pub fn index(p: &Project, names: &Names) -> Index {
                 let (f, parent, depth) = match line {
                     Line::Fn(f, parent, depth) => (f, parent, depth),
                     Line::Also(depth, links) => {
-                        let pad = "  ".repeat(depth);
-                        out.push_str(&format!("{pad}- also calls: {}\n", links.join(", ")));
+                        let (pad, mark) = lead(depth);
+                        out.push_str(&format!("{pad}- {mark}also calls: {}\n", links.join(", ")));
                         continue;
                     }
                 };
-                out.push_str(&format!("{}- {}\n", "  ".repeat(depth), link(p, names, f)));
+                let (pad, mark) = lead(depth);
+                out.push_str(&format!("{pad}- {mark}{}\n", link(p, names, f)));
                 *count += usize::from(charted(f));
                 if placed.get(f).is_none_or(|at| at.0 != parent) {
                     continue;
@@ -191,7 +210,7 @@ pub fn index(p: &Project, names: &Names) -> Index {
             md_text(title)
         )
     };
-    let mut index = head("Index") + INTRO + "\n";
+    let mut index = head("Index") + &intro() + "\n";
     let mut pages = Vec::new();
     let mut listed = String::new();
     for (dir, (body, count, ..)) in &bodies {
@@ -206,8 +225,9 @@ pub fn index(p: &Project, names: &Names) -> Index {
         ));
         let under = inline_code(&format!("{dir}/"));
         let text = format!(
-            "{}The trees that start in a file under {under}, from the [[{INDEX}|index]]. A tree follows certain calls into other directories; a function of {under} first reached from another directory is listed on that directory's page. {INTRO}\n{body}",
+            "{}The trees that start in a file under {under}, from the [[{INDEX}|index]]. A tree follows certain calls into other directories; a function of {under} first reached from another directory is listed on that directory's page. {}\n{body}",
             head(&format!("Index · {dir}")),
+            intro(),
         );
         pages.push(Page {
             rel_path: format!("{id}.md"),
