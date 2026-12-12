@@ -44,7 +44,7 @@ pub(crate) fn base(bases: &Bases, page: Which) -> Option<&str> {
     }
 }
 
-fn sha7(sha: &str) -> &str {
+pub(crate) fn sha7(sha: &str) -> &str {
     sha.get(..7).unwrap_or(sha)
 }
 
@@ -70,10 +70,17 @@ pub(crate) fn state_line(bases: &Result<Bases, &str>, page: Which) -> String {
             let detached = if b.detached { " (detached)" } else { "" };
             format!("## Changes since {} ({what}) → {head}{detached}", sha7(old))
         }
+        (None, Which::LastCommit, _) if b.shallow => {
+            format!("Shallow clone: the parent of `{head}` is not fetched: nothing to compare.")
+        }
         (None, Which::LastCommit, _) => format!("Root commit {head}: nothing to compare."),
         (None, Which::ThisBranch, Some(s)) if b.on_default => {
             format!("On the default branch {s}: nothing to compare.")
         }
+        (None, Which::ThisBranch, s) if b.shallow => format!(
+            "Shallow clone: the merge-base with {} is not fetched: nothing to compare.",
+            s.unwrap_or_default()
+        ),
         (None, Which::ThisBranch, s) => format!(
             "No merge-base with {}: nothing to compare.",
             s.unwrap_or_default()

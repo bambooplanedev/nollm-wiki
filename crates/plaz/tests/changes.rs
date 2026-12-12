@@ -330,3 +330,63 @@ fn list_lines_show_paths_and_old_targets_gone_from_head() {
         assert!(last.contains(want), "{want:?} not in {last}");
     }
 }
+
+#[test]
+fn a_shallow_clone_says_the_base_is_not_fetched() {
+    let (d, origin) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&origin, "one");
+    git(&origin, &["checkout", "-q", "-b", "feat"]);
+    common::write_files(&origin, &[("src/a.rs", PLACE_2)]);
+    commit(&origin, "two");
+    common::write_files(&origin, &[("src/b.rs", "pub fn k() {}\n")]);
+    let head = commit(&origin, "three");
+    git(&origin, &["checkout", "-q", "main"]);
+    let url = format!("file://{}", origin.display());
+    git(
+        d.path(),
+        &[
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            "--no-single-branch",
+            "--branch",
+            "feat",
+            &url,
+            "clone",
+        ],
+    );
+    let (last, branch) = pages(&d.path().join("clone"));
+    assert_eq!(
+        state(&last),
+        format!("Shallow clone: the parent of `{head}` is not fetched: nothing to compare.")
+    );
+    assert_eq!(
+        state(&branch),
+        "Shallow clone: the merge-base with main is not fetched: nothing to compare."
+    );
+}
+
+#[test]
+fn a_commit_that_cannot_be_read_is_one_line_and_the_other_page_builds() {
+    // Commit "two"'s only copy of `src/b.rs` is a loose blob: deleting it
+    // makes `git archive` of "two" fail, and nothing else.
+    let (_d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    git(&repo, &["checkout", "-q", "-b", "feat"]);
+    common::write_files(&repo, &[("src/b.rs", "pub fn k() { if 1 > 2 {} }\n")]);
+    let two = commit(&repo, "two");
+    let blob = git(&repo, &["rev-parse", "HEAD:src/b.rs"]);
+    common::write_files(&repo, &[("src/b.rs", "pub fn k() {}\n")]);
+    commit(&repo, "three");
+    std::fs::remove_file(repo.join(".git/objects").join(&blob[..2]).join(&blob[2..])).unwrap();
+    let (last, branch) = pages(&repo);
+    assert_eq!(
+        state(&last),
+        format!("Could not read commit `{two}`: nothing to compare.")
+    );
+    assert!(
+        branch.contains("### `src/b.rs` — `k`\n- + function\n"),
+        "{branch}"
+    );
+}

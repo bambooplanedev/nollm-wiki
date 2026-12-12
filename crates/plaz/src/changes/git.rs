@@ -35,6 +35,8 @@ pub(crate) struct Bases {
     pub default: Option<(String, String)>,
     pub on_default: bool,
     pub merge_base: Option<String>,
+    /// A shallow clone: a missing parent or merge-base may be unfetched.
+    pub shallow: bool,
 }
 
 /// The commits of `top` to compare; `Err(line)` when there is nothing to
@@ -72,19 +74,23 @@ pub(crate) fn bases(top: &Path) -> Result<Bases, &'static str> {
         default,
         on_default,
         merge_base,
+        shallow: git(top, &["rev-parse", "--is-shallow-repository"]).as_deref() == Some("true"),
     })
 }
 
 /// `git archive <sha>` (of `top` and below) unpacked by `tar -x` into a new
 /// temporary directory.
 pub(crate) fn tree(top: &Path, sha: &str) -> Result<tempfile::TempDir, Error> {
-    let io = crate::write::io(top);
-    let dir = tempfile::tempdir().map_err(crate::write::io(top))?;
+    let io = |source| Error::Io {
+        path: top.to_path_buf(),
+        source,
+    };
+    let dir = tempfile::tempdir().map_err(io)?;
     let mut archive = command(top, &["archive", sha])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(crate::write::io(top))?;
+        .map_err(io)?;
     let untar = Command::new("tar")
         .arg("-x")
         .arg("-C")
