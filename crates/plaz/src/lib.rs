@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod changes;
 mod chart;
 mod index;
 pub mod names;
