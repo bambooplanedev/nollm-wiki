@@ -208,7 +208,7 @@ fn mode(path: &Path) -> u32 {
 fn the_hook_line_quotes_the_binary() {
     assert_eq!(
         hook_line(Path::new("/a b/it's/plaz")),
-        "[ \"$1\" = committed ] && [ -x '/a b/it'\\''s/plaz' ] && '/a b/it'\\''s/plaz' hook </dev/null >/dev/null 2>&1 & # plaz: map/changes"
+        "{ [ \"$1\" = committed ] && [ -x '/a b/it'\\''s/plaz' ] && '/a b/it'\\''s/plaz' hook; } </dev/null >/dev/null 2>&1 & # plaz: map/changes"
     );
     assert!(hook_line(bin()).ends_with(MARK));
 }
@@ -311,8 +311,8 @@ fn an_existing_hook_gets_the_line_after_its_shebang_and_its_bytes_back() {
     plaz(d.path(), &["--scope", "local"]);
     assert_eq!(read(&file), with);
 
-    // an old line of another binary is replaced where it stands
-    let other = hook_line(Path::new("/old/plaz"));
+    // an old line of another binary, of the old form too, is replaced where it stands
+    let other = "[ \"$1\" = committed ] && [ -x '/old/plaz' ] && '/old/plaz' hook </dev/null >/dev/null 2>&1 & # plaz: map/changes";
     std::fs::write(&file, format!("#!/bin/bash\necho hi\n{other}\nexit 0")).unwrap();
     plaz(d.path(), &["--scope", "local"]);
     assert_eq!(
@@ -426,4 +426,105 @@ fn hook_needs_the_repository_top_and_a_repository() {
         "{}",
         stdout(&o)
     );
+}
+
+/// The ways an existing hook file is not written: what setup prints.
+fn not_written(d: &Path, why: &str) -> String {
+    format!(
+        "hook: {} {why}; add this line to it:\n{}\n",
+        hook_file(d).display(),
+        hook_line(bin())
+    )
+}
+
+#[test]
+fn a_hook_in_another_language_is_not_written() {
+    let d = committed();
+    let file = hook_file(d.path());
+    let python = "#!/usr/bin/env python3\nprint('hi')\n";
+    std::fs::write(&file, python).unwrap();
+    let o = plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(read(&file), python);
+    assert!(
+        stdout(&o).contains(&not_written(d.path(), "is not a sh script")),
+        "{}",
+        stdout(&o)
+    );
+
+    // shells, directly or through env, get the line
+    for shebang in [
+        "#!/usr/bin/env bash",
+        "#!/bin/zsh -e",
+        "#!/bin/dash",
+        "#!/usr/bin/ksh",
+        "#!/usr/bin/env -S sh -e",
+    ] {
+        std::fs::write(&file, format!("{shebang}\necho hi\n")).unwrap();
+        plaz(d.path(), &["--scope", "local"]);
+        assert_eq!(
+            read(&file),
+            format!("{shebang}\n{}\necho hi\n", hook_line(bin())),
+            "{shebang}"
+        );
+    }
+}
+
+#[test]
+fn a_symlinked_hook_is_not_written() {
+    let d = committed();
+    let target = d.path().join("scripts/rt");
+    common::write_files(d.path(), &[("scripts/rt", "#!/bin/sh\necho hi\n")]);
+    std::os::unix::fs::symlink(&target, hook_file(d.path())).unwrap();
+    let o = plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(read(&target), "#!/bin/sh\necho hi\n");
+    assert!(
+        stdout(&o).contains(&not_written(d.path(), "is a symlink")),
+        "{}",
+        stdout(&o)
+    );
+    let o = plaz(d.path(), &["--remove"]);
+    assert!(!stdout(&o).contains("hook"), "{}", stdout(&o));
+    assert_eq!(read(&target), "#!/bin/sh\necho hi\n");
+}
+
+#[test]
+fn a_hook_that_is_not_utf8_is_not_written() {
+    let d = committed();
+    let file = hook_file(d.path());
+    std::fs::write(&file, b"#!/bin/sh\necho \xff\n").unwrap();
+    let o = plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(o.status.code(), Some(0), "{o:?}");
+    assert_eq!(std::fs::read(&file).unwrap(), b"#!/bin/sh\necho \xff\n");
+    assert!(
+        stdout(&o).contains(&not_written(d.path(), "is not UTF-8")),
+        "{}",
+        stdout(&o)
+    );
+    assert_eq!(plaz(d.path(), &["--remove"]).status.code(), Some(0));
+}
+
+#[test]
+fn a_shebang_without_newline_comes_back_byte_exact() {
+    use std::os::unix::fs::MetadataExt;
+    let d = committed();
+    let file = hook_file(d.path());
+    // (a file of exactly "#!/bin/sh\n" is what plaz creates: it is deleted)
+    for old in ["#!/bin/bash", "#!/bin/sh", "#!/bin/sh\necho hi"] {
+        std::fs::write(&file, old).unwrap();
+        let inode = std::fs::metadata(&file).unwrap().ino();
+        plaz(d.path(), &["--scope", "local"]);
+        assert!(read(&file).contains(&hook_line(bin())), "{old:?}");
+        // written through a renamed temporary file, none left behind
+        assert_ne!(std::fs::metadata(&file).unwrap().ino(), inode);
+        let names: Vec<_> = std::fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.contains("reference-transaction"))
+            .collect();
+        assert_eq!(names, ["reference-transaction"]);
+        plaz(d.path(), &["--remove"]);
+        assert_eq!(read(&file), old, "{old:?}");
+    }
 }

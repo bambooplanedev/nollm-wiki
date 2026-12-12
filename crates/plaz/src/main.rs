@@ -164,6 +164,15 @@ fn print_hook(h: &Installed, add: bool) {
             },
             dir.display()
         ),
+        (Installed::Manual { file, why, line }, _) => println!(
+            "hook: {} {why}; {} it:\n{line}",
+            file.display(),
+            if add {
+                "add this line to"
+            } else {
+                "remove this line from"
+            }
+        ),
         (Installed::NotGit, _) => println!("not a git repository: no hook"),
         (Installed::NotTop, _) => println!("hook: source is not the repository top: no hook"),
     }

@@ -11,13 +11,14 @@ use std::path::{Path, PathBuf};
 pub const MARK: &str = "# plaz: map/changes";
 
 /// plaz's line for the binary at `exe` (absolute), shell-quoted ('…', a '
-/// as '\''). On `committed` only, it starts `plaz hook` in the background
-/// with all three streams on /dev/null (so git does not wait), does nothing
+/// as '\''). On `committed` only, it starts `plaz hook` in the background,
+/// the whole list with all three streams on /dev/null (so git, which waits
+/// for the hook's stdout and stderr to close, does not wait), does nothing
 /// when the binary is gone, and never exits the script.
 pub fn hook_line(exe: &Path) -> String {
     let exe = format!("'{}'", exe.to_string_lossy().replace('\'', r"'\''"));
     format!(
-        "[ \"$1\" = committed ] && [ -x {exe} ] && {exe} hook </dev/null >/dev/null 2>&1 & {MARK}"
+        "{{ [ \"$1\" = committed ] && [ -x {exe} ] && {exe} hook; }} </dev/null >/dev/null 2>&1 & {MARK}"
     )
 }
 
@@ -31,11 +32,21 @@ pub enum Installed {
         dir: PathBuf,
         line: String,
     },
+    /// The hook file exists but plaz does not edit it (`why`, like "is a
+    /// symlink"): `line` is for the user to add (or remove).
+    Manual {
+        file: PathBuf,
+        why: &'static str,
+        line: String,
+    },
     NotGit,
     /// The source is below the repository's top: its vault is not the one
     /// the hook refreshes.
     NotTop,
 }
+
+/// What plaz writes into a new hook file before its line.
+const NEW: &str = "#!/bin/sh\n";
 
 /// The hook file of the repository at `source`, or why there is none to
 /// write (`HooksPath` carrying `line`).
@@ -52,103 +63,151 @@ fn hook_file(source: &Path, line: String) -> Result<PathBuf, Installed> {
     Ok(source.join(common).join("hooks/reference-transaction"))
 }
 
+/// A script with no `#!` line, or one naming a POSIX-like shell, directly
+/// or through `env`.
+fn is_shell(text: &str) -> bool {
+    let Some(first) = text.lines().next().and_then(|l| l.strip_prefix("#!")) else {
+        return true;
+    };
+    let name = |w: &str| w.rsplit('/').next().unwrap_or(w).to_string();
+    let mut words = first.split_whitespace();
+    let mut prog = words.next().map(name);
+    if prog.as_deref() == Some("env") {
+        prog = words.find(|w| !w.starts_with('-')).map(name);
+    }
+    prog.is_some_and(|p| ["sh", "bash", "dash", "zsh", "ksh"].contains(&p.as_str()))
+}
+
+/// The text of the hook file (`None`: absent), or why plaz leaves it to
+/// the user: a symlink (it may point into a tracked file), not UTF-8, or
+/// not a shell script (the line would break it).
+fn editable(file: &Path) -> Result<Result<Option<String>, &'static str>, Error> {
+    match std::fs::symlink_metadata(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Ok(None)),
+        Err(e) => return Err(io(file)(e)),
+        Ok(m) if m.file_type().is_symlink() => return Ok(Err("is a symlink")),
+        Ok(_) => {}
+    }
+    let bytes = std::fs::read(file).map_err(io(file))?;
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok(Err("is not UTF-8"));
+    };
+    if !is_shell(&text) {
+        return Ok(Err("is not a sh script"));
+    }
+    Ok(Ok(Some(text)))
+}
+
 fn is_ours(line: &str) -> bool {
     line.trim_end().ends_with(MARK)
 }
 
 /// `text` without plaz's lines, then with `line` where the first of them
-/// stood, else right after the `#!` line, else first.
-fn edited(text: &str, line: Option<&str>) -> String {
+/// stood, else right after the `#!` line, else first. Removing gives back
+/// exactly the bytes adding put in: after a `#!` line with no newline the
+/// line goes in as `\n` + line.
+fn edited(text: &str, mut line: Option<&str>) -> String {
     let mut out = String::new();
-    let mut line = line.map(|l| format!("{l}\n"));
     for l in text.split_inclusive('\n') {
-        if is_ours(l) {
-            out.push_str(&line.take().unwrap_or_default());
-        } else {
+        if !is_ours(l) {
             out.push_str(l);
+        } else if let Some(new) = line.take() {
+            out.push_str(new);
+            if l.ends_with('\n') {
+                out.push('\n');
+            }
+        } else if !l.ends_with('\n') && out.ends_with('\n') {
+            out.pop();
         }
     }
     if let Some(line) = line {
-        let at = if out.starts_with("#!") {
-            if !out.contains('\n') {
-                out.push('\n');
-            }
-            out.find('\n').map_or(0, |i| i + 1)
-        } else {
-            0
-        };
-        out.insert_str(at, &line);
+        match (out.starts_with("#!"), out.find('\n')) {
+            (true, Some(i)) => out.insert_str(i + 1, &format!("{line}\n")),
+            (true, None) => out.push_str(&format!("\n{line}")),
+            (false, _) => out.insert_str(0, &format!("{line}\n")),
+        }
     }
     out
 }
 
-fn read(file: &Path) -> Result<Option<String>, Error> {
-    match std::fs::read_to_string(file) {
-        Ok(t) => Ok(Some(t)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(io(file)(e)),
-    }
+/// Writes `text` to `file` through a temporary file in its directory
+/// renamed over it, so a running git never executes half a hook; `mode`
+/// set before the rename.
+fn replace(file: &Path, text: &str, mode: u32) -> Result<(), Error> {
+    let tmp = file.with_file_name(".reference-transaction.plaz-tmp");
+    std::fs::write(&tmp, text).map_err(io(&tmp))?;
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode)).map_err(io(&tmp))?;
+    std::fs::rename(&tmp, file).map_err(io(file))
+}
+
+fn mode(file: &Path) -> Result<u32, Error> {
+    Ok(std::fs::metadata(file)
+        .map_err(io(file))?
+        .permissions()
+        .mode()
+        & 0o7777)
 }
 
 /// Puts plaz's line for `exe` into the `reference-transaction` hook of the
 /// repository whose top is `source`: a new file (`#!/bin/sh`, mode 0o755),
-/// or an existing one with the line after its `#!` line (an old plaz line
-/// replaced where it stands) and `u+x`. Writes nothing when
-/// `core.hooksPath` is set.
+/// or an existing shell script with the line after its `#!` line (an old
+/// plaz line replaced where it stands) and `u+x`. Writes nothing when
+/// `core.hooksPath` is set or the file is not `editable`.
 pub fn install(source: &Path, exe: &Path) -> Result<Installed, Error> {
     let line = hook_line(exe);
     let file = match hook_file(source, line.clone()) {
         Ok(f) => f,
         Err(other) => return Ok(other),
     };
-    let old = read(&file)?;
-    let new = edited(old.as_deref().unwrap_or("#!/bin/sh\n"), Some(&line));
-    if old.as_ref() != Some(&new) {
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir).map_err(io(dir))?;
+    match editable(&file)? {
+        Err(why) => Ok(Installed::Manual { file, why, line }),
+        Ok(None) => {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir).map_err(io(dir))?;
+            }
+            replace(&file, &edited(NEW, Some(&line)), 0o755)?;
+            Ok(Installed::Written(file))
         }
-        std::fs::write(&file, &new).map_err(io(&file))?;
+        Ok(Some(old)) => {
+            let new = edited(&old, Some(&line));
+            let mode = mode(&file)?;
+            if new != old || mode & 0o100 == 0 {
+                replace(&file, &new, mode | 0o100)?;
+            }
+            Ok(Installed::Written(file))
+        }
     }
-    let mut perm = std::fs::metadata(&file).map_err(io(&file))?.permissions();
-    let mode = if old.is_some() {
-        perm.mode() | 0o100
-    } else {
-        0o755
-    };
-    if perm.mode() & 0o7777 != mode & 0o7777 {
-        perm.set_mode(mode);
-        std::fs::set_permissions(&file, perm).map_err(io(&file))?;
-    }
-    Ok(Installed::Written(file))
 }
 
-/// Removes plaz's lines from the hook file; a file left with only
-/// `#!/bin/sh` and blank lines is deleted. `HooksPath`: the line found
+/// Removes plaz's lines from the hook file; a file left as plaz creates it
+/// (`#!/bin/sh` alone) is deleted. `HooksPath` or `Manual`: the line found
 /// there, for the user to remove. `None` when there was nothing to remove.
 pub fn uninstall(source: &Path) -> Result<Option<Installed>, Error> {
+    let ours = |path: &Path| {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        text.lines().find(|l| is_ours(l)).map(str::to_string)
+    };
     let file = match hook_file(source, String::new()) {
         Ok(f) => f,
         Err(Installed::HooksPath { dir, .. }) => {
-            let text = read(&dir.join("reference-transaction"))?.unwrap_or_default();
-            let line = text.lines().find(|l| is_ours(l)).map(str::to_string);
+            let line = ours(&dir.join("reference-transaction"));
             return Ok(line.map(|line| Installed::HooksPath { dir, line }));
         }
         Err(_) => return Ok(None),
     };
-    let Some(old) = read(&file)? else {
-        return Ok(None);
+    let old = match editable(&file)? {
+        Ok(Some(old)) => old,
+        Ok(None) => return Ok(None),
+        Err(why) => return Ok(ours(&file).map(|line| Installed::Manual { file, why, line })),
     };
     let new = edited(&old, None);
     if new == old {
         return Ok(None);
     }
-    if new
-        .strip_prefix("#!/bin/sh")
-        .is_some_and(|r| r.trim().is_empty())
-    {
+    if new == NEW {
         std::fs::remove_file(&file).map_err(io(&file))?;
     } else {
-        std::fs::write(&file, new).map_err(io(&file))?;
+        replace(&file, &new, mode(&file)?)?;
     }
     Ok(Some(Installed::Written(file)))
 }
