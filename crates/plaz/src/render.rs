@@ -270,20 +270,40 @@ fn calls(p: &Project, names: &Names, flow: &Flow) -> String {
 
 /// Where the call `c` goes, as a Calls line says it after `→`.
 pub(crate) fn call_target(p: &Project, names: &Names, c: &MapCall) -> String {
-    let link = |f: &FnId| link(p, names, f);
-    if let Some(l) = &c.local {
-        return format!(
-            "the {} {} nested in this function",
-            l.what,
-            inline_code(&l.name)
-        );
-    }
-    match &c.target {
-        Target::Resolved(t) => link(t),
-        Target::OneOf {
-            candidates,
-            outside,
-        } => {
+    let form = match (&c.local, &c.target) {
+        (Some(l), _) => Form::Local(l.what, &l.name),
+        (None, Target::Resolved(t)) => Form::Resolved(t),
+        (
+            None,
+            Target::OneOf {
+                candidates,
+                outside,
+            },
+        ) => Form::OneOf(candidates, *outside),
+        (None, Target::Outside) => Form::Outside,
+        (None, Target::Hidden) => Form::Hidden,
+    };
+    target_words(&form, |f| link(p, names, f))
+}
+
+/// A call target as `target_words` says it, each function a `K`.
+pub(crate) enum Form<'a, K> {
+    /// A closure or nested function of the same chart: what, name.
+    Local(&'a str, &'a str),
+    Resolved(&'a K),
+    OneOf(&'a [K], bool),
+    Outside,
+    Hidden,
+}
+
+/// The words of a call target after `→`, each function through `link`.
+pub(crate) fn target_words<K>(form: &Form<'_, K>, link: impl Fn(&K) -> String) -> String {
+    match form {
+        Form::Local(what, name) => {
+            format!("the {what} {} nested in this function", inline_code(name))
+        }
+        Form::Resolved(t) => link(t),
+        Form::OneOf(candidates, outside) => {
             let all: Vec<String> = candidates.iter().map(link).collect();
             let or = if *outside {
                 ", or outside the project"
@@ -292,8 +312,8 @@ pub(crate) fn call_target(p: &Project, names: &Names, c: &MapCall) -> String {
             };
             format!("one of: {}{or}", all.join(", "))
         }
-        Target::Outside => "outside the project".to_string(),
-        Target::Hidden => "target not visible".to_string(),
+        Form::Outside => "outside the project".to_string(),
+        Form::Hidden => "target not visible".to_string(),
     }
 }
 

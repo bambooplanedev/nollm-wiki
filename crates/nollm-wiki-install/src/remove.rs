@@ -93,13 +93,24 @@ fn uninstall(home: &Home, mut names: Option<Vec<String>>, ask: bool) -> Result<(
             bail!("{}", lines.join("\nnollm-wiki-install: "));
         }
     }
-    // Removing everything leaves wiki's name in the agent configs of set-up projects.
-    let projects = (names.is_none() && state.modules.iter().any(|m| m == "wiki")).then_some(
-        "projects set up with nollm-wiki-install still name \"wiki\" in their agent configs: \
-         run \"nollm-wiki-install setup --scope repo --remove\" (or local) in each first",
-    );
+    // Removing everything leaves wiki's name in the agent configs of set-up projects; removing
+    // plaz leaves its git hook line there.
+    let has = |m: &str| state.modules.iter().any(|x| x == m);
+    let mut projects: Vec<&str> = Vec::new();
+    if names.is_none() && has("wiki") {
+        projects.push(
+            "projects set up with nollm-wiki-install still name \"wiki\" in their agent configs: \
+             run \"nollm-wiki-install setup --scope repo --remove\" (or local) in each first",
+        );
+    }
+    if has("plaz") && names.as_ref().is_none_or(|n| n.iter().any(|m| m == "plaz")) {
+        projects.push(
+            "projects set up with plaz keep its line in .git/hooks/reference-transaction (it does nothing \
+             once plaz is gone): run \"nollm-wiki-install setup --remove --modules plaz\" in each first",
+        );
+    }
     if ask {
-        if let Some(line) = projects {
+        for line in &projects {
             println!("{line}");
         }
         let what = match &names {
@@ -127,8 +138,10 @@ fn uninstall(home: &Home, mut names: Option<Vec<String>>, ask: bool) -> Result<(
         {
             println!("removed {name}");
         }
-        if let (false, Some(line)) = (ask, projects) {
-            println!("{line}");
+        if !ask {
+            for line in &projects {
+                println!("{line}");
+            }
         }
         return Ok(());
     };
@@ -136,6 +149,11 @@ fn uninstall(home: &Home, mut names: Option<Vec<String>>, ask: bool) -> Result<(
     store::remove_modules(home, &names, &state)?;
     for name in &names {
         println!("removed {name}");
+    }
+    if !ask {
+        for line in &projects {
+            println!("{line}");
+        }
     }
     Ok(())
 }

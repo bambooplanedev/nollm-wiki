@@ -9,6 +9,9 @@ use wiki_code::model::CodeItemKind;
 /// are taken before any source file's.
 pub const INDEX: &str = "map/index";
 
+/// The ids of the change pages, taken like `INDEX` before any file's.
+pub const CHANGES: [&str; 2] = ["map/changes/last-commit", "map/changes/this-branch"];
+
 pub struct Names {
     pages: BTreeMap<String, String>,
     index_pages: BTreeMap<String, String>,
@@ -31,6 +34,11 @@ impl Names {
     /// The heading anchor of `f` on its page.
     pub fn anchor(&self, f: &FnId) -> &str {
         &self.anchors[f]
+    }
+
+    /// Whether `f` has a heading, so a link can reach it.
+    pub fn linked(&self, f: &FnId) -> bool {
+        self.anchors.contains_key(f)
     }
 
     /// Who calls `f`: (caller, line, certain), the certain ones first, each
@@ -76,7 +84,7 @@ pub fn names(r: &Resolved) -> Names {
             })
             .collect()
     };
-    let mut taken = BTreeSet::from([INDEX.to_string()]);
+    let mut taken = BTreeSet::from([INDEX, CHANGES[0], CHANGES[1]].map(String::from));
     let dirs: BTreeSet<&str> = (p.files.keys())
         .filter_map(|p| Some(p.split_once('/')?.0))
         .collect();

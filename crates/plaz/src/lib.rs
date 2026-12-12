@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod changes;
 mod chart;
 mod index;
 pub mod names;
@@ -12,7 +13,7 @@ pub mod setup;
 pub mod write;
 
 pub use wiki_code::links::{flow, model, resolve, source};
-pub use write::Written;
+pub use write::{Kind, Lock, Written};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -30,6 +31,13 @@ pub enum Error {
 /// tree with no code file leaves the vault as it is, with a warning, so a
 /// wrong `source` does not wipe a map.
 pub fn build(source: &Path, vault: &Path) -> Result<Written, Error> {
+    let lock = write::lock(vault)?;
+    build_locked(source, vault, &lock)
+}
+
+/// `build` for a caller that holds `lock` of `vault` already: it takes none.
+pub fn build_locked(source: &Path, vault: &Path, lock: &Lock) -> Result<Written, Error> {
+    lock.assert_vault(vault);
     let project = source::load(source).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotADirectory {
             Error::NotADirectory(source.to_path_buf())
@@ -56,5 +64,5 @@ pub fn build(source: &Path, vault: &Path) -> Result<Written, Error> {
     let index = index::index(resolved.project(), &names);
     let mut pages = render::render(&resolved, &names, &links, &index.levels);
     pages.extend(index.pages);
-    write::write(vault, &pages)
+    write::write(vault, &pages, Kind::Map)
 }

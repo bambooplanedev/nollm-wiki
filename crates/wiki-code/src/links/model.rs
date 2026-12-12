@@ -278,6 +278,21 @@ pub struct Flow {
     /// The names written as whole statements (`GIVE_UP;`), nested flows'
     /// included: one a project macro with a jump is counted as one.
     pub words: Vec<String>,
+    pub hash: CodeHash,
+}
+
+/// Hashes of one function, valid within one process (never written to a page).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CodeHash {
+    /// The non-comment leaves of the function's node, in order; Python: each
+    /// leaf that starts a line carries its column minus the function's.
+    pub tokens: u64,
+    /// The node's bytes as written.
+    pub text: u64,
+    /// `tokens` of the body node only (field `body`): blind to the name and signature.
+    pub body: u64,
+    /// Characters of the body's tokens.
+    pub body_len: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

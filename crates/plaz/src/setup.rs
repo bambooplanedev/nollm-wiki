@@ -64,16 +64,22 @@ pub fn ensure_ignored(source: &Path, scope: Scope) -> Result<Option<PathBuf>, Er
     Ok(Some(target))
 }
 
-/// Removes the map's pages under `<vault>/map/` and the directories left
+/// Removes the pages of both kinds under `<vault>/map/` and the directories left
 /// empty, `map/` included; the count removed. No `map/`: nothing is created.
 pub fn remove(vault: &Path) -> Result<write::Written, Error> {
     let map = vault.join("map");
     if !map.is_dir() {
         return Ok(write::Written::default());
     }
-    let n = write::write(vault, &[])?;
+    let _lock = write::lock(vault)?;
+    let mut n = write::write(vault, &[], write::Kind::Map)?;
+    n.removed += write::write(vault, &[], write::Kind::Changes)?.removed;
     if std::fs::read_dir(&map).is_ok_and(|mut d| d.next().is_none()) {
         std::fs::remove_dir(&map).map_err(io(&map))?;
+        // Deleting a held flock file is fine: a waiting hook sees no map.
+        for lock in [".plaz-writer.lock", ".plaz-queue.lock"] {
+            let _ = std::fs::remove_file(vault.join(lock));
+        }
     }
     Ok(n)
 }

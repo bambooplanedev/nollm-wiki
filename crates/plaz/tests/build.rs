@@ -3030,7 +3030,7 @@ fn an_unreadable_directory_under_map_is_skipped_with_a_warning() {
 
 #[test]
 fn the_cli_prints_help_and_version_and_rejects_bad_usage() {
-    let usage = "usage: plaz build [--source DIR] [--vault DIR] | plaz setup [--source DIR] --scope repo|local [--remove]\n";
+    let usage = "usage: plaz build [--source DIR] [--vault DIR] | plaz setup [--source DIR] --scope repo|local [--no-hook] [--remove] | plaz hook\n";
     // Help wording is not pinned. What is: every spelling succeeds quietly, opens with
     // the usage line (the same line bad usage prints on stderr) and prints one text.
     // What each flag does is covered by the setup tests and the build tests.
@@ -3405,7 +3405,7 @@ fn the_index_lists_every_charted_function_from_the_top_down() {
     let (_d, vault) = common::built(&index_tree());
     assert_eq!(
         common::map_page(&vault, "map/index"),
-        format!("---\ntitle: \"Index\"\ntags: [\"plaz\"]\nkind: map\n---\n# Index\n{INTRO}\n\n## Directories\n- [[map/index/src|src]] · 15 functions listed\n")
+        format!("---\ntitle: \"Index\"\ntags: [\"plaz\"]\nkind: map\n---\n# Index\n{INTRO}\n\nChanges: [[map/changes/last-commit|Last commit]] · [[map/changes/this-branch|This branch]]\n\n## Directories\n- [[map/index/src|src]] · 15 functions listed\n")
     );
     let m = |a: &str, t: &str| format!("[[map/src/main_rs#{a}|{t}]]");
     let x = |a: &str, t: &str| format!("[[map/src/aux_rs#{a}|{t}]]");
@@ -3784,7 +3784,7 @@ fn a_python_outline_tells_elif_and_except_from_a_separate_if() {
             "- else if `b`",
             "- `c`",
             "- `try`",
-            "- else if `except ValueError`"
+            "- `except ValueError`"
         ],
         "{out:#?}"
     );
@@ -3796,4 +3796,17 @@ fn a_python_endless_loop_else_is_never_run() {
     let (_d, vault) = common::built(&[("app/m.py", src)]);
     let out = common::outline(&common::map_page(&vault, "map/app/m_py"), "f");
     assert!(out.contains(&"- else, never run".to_string()), "{out:#?}");
+}
+
+#[test]
+fn a_source_directory_named_changes_keeps_its_pages_and_the_reserved_ids() {
+    let (_d, vault) = common::built(&[
+        ("changes/last-commit", "#!/bin/sh\nf() { :; }\n"),
+        ("changes/a.rs", "fn f() {}\n"),
+    ]);
+    assert!(vault.join("map/changes/a_rs.md").is_file());
+    assert!(vault.join("map/changes/last-commit_2.md").is_file());
+    assert!(common::map_page(&vault, "map/index").contains(
+        "\n\nChanges: [[map/changes/last-commit|Last commit]] · [[map/changes/this-branch|This branch]]\n"
+    ));
 }
