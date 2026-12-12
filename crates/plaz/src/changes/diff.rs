@@ -1,6 +1,6 @@
 //! Old and new functions compared.
 
-use super::facts::{Call, DecKind, FnFacts, FnKey, Seg, Tgt};
+use super::facts::{Call, DecKind, Decision, FnFacts, FnKey, Seg, Tgt};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,9 +79,9 @@ pub struct FnChange {
 }
 
 /// The lines of one paired function, old targets mapped through `map` to
-/// new keys (keys not in it stay). Order: signature, decisions by (path,
-/// line), exits by line, calls by line, then the outside-code line; a
-/// removed item's line is the old side's.
+/// new keys (keys not in it stay). Order: signature, decisions and edited
+/// conditions by (path, line), wrapped groups, exits by line, calls by line,
+/// then the outside-code line; a removed item's line is the old side's.
 pub fn compare(old: &FnFacts, new: &FnFacts, map: &BTreeMap<FnKey, FnKey>) -> FnChange {
     let mut lines = vec![];
     if old.signature != new.signature {
@@ -90,19 +90,82 @@ pub fn compare(old: &FnFacts, new: &FnFacts, map: &BTreeMap<FnKey, FnKey>) -> Fn
             new: new.signature.clone(),
         });
     }
-    let dec = |d: &super::facts::Decision| (d.kind, d.text.clone(), d.path.clone());
+    let dec = |d: &Decision| (d.kind, d.text.clone(), d.path.clone());
     let mut decs = marked(&old.decisions, &new.decisions, dec);
-    decs.sort_by(|(_, a), (_, b)| (&a.path, a.line).cmp(&(&b.path, b.line)));
-    lines.extend(decs.into_iter().map(|(mark, d)| Line::Decision {
-        mark,
-        kind: d.kind,
-        path: d.path.clone(),
-        text: d.text.clone(),
-        line: d.line,
-    }));
     let mut exits = marked(&old.exits, &new.exits, |e| {
         (e.kind, e.text.clone(), e.path.clone())
     });
+    let mut wraps = Wraps::new();
+    fold(
+        &mut decs,
+        |d| (d.kind, d.text.clone()),
+        |d| &d.path,
+        &mut wraps,
+        0,
+    );
+    fold(
+        &mut exits,
+        |e| (e.kind, e.text.clone()),
+        |e| &e.path,
+        &mut wraps,
+        1,
+    );
+    // An edited condition: the only removed and the only added decision
+    // under one parent, of one kind, neither text found on the other side.
+    let mut under: BTreeMap<&[Seg], [Vec<&Decision>; 2]> = BTreeMap::new();
+    for (m, d) in &decs {
+        under.entry(&d.path).or_default()[usize::from(*m == Mark::Added)].push(d);
+    }
+    let paired: Vec<(&Decision, &Decision)> = under
+        .into_values()
+        .filter_map(|[r, a]| match (&r[..], &a[..]) {
+            ([r], [a])
+                if r.kind == a.kind
+                    && !new.decisions.iter().any(|d| d.text == r.text)
+                    && !old.decisions.iter().any(|d| d.text == a.text) =>
+            {
+                Some((*r, *a))
+            }
+            _ => None,
+        })
+        .collect();
+    decs.retain(|(_, d)| !paired.iter().any(|(r, _)| r.path == d.path));
+    let mut ds: Vec<(&[Seg], usize, Line)> = decs
+        .into_iter()
+        .map(|(mark, d)| {
+            let l = Line::Decision {
+                mark,
+                kind: d.kind,
+                path: d.path.clone(),
+                text: d.text.clone(),
+                line: d.line,
+            };
+            (&d.path[..], d.line, l)
+        })
+        .collect();
+    ds.extend(paired.into_iter().map(|(r, a)| {
+        let l = Line::Paired {
+            kind: a.kind,
+            path: a.path.clone(),
+            old: r.text.clone(),
+            new: a.text.clone(),
+            line: a.line,
+        };
+        (&a.path[..], a.line, l)
+    }));
+    ds.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    lines.extend(ds.into_iter().map(|(_, _, l)| l));
+    lines.extend(
+        wraps
+            .into_iter()
+            .map(|((at, inside, outside), [d, e])| Line::Wrapped {
+                at,
+                inside,
+                outside,
+                decisions: d,
+                exits: e,
+            }),
+    );
     exits.sort_by_key(|(_, e)| e.line);
     lines.extend(exits.into_iter().map(|(mark, e)| Line::Exit {
         mark,
@@ -184,6 +247,50 @@ fn calls(old: &FnFacts, new: &FnFacts, map: &BTreeMap<FnKey, FnKey>) -> Vec<Line
     out.extend(added.into_iter().map(call));
     out.sort_by_key(|(line, _)| *line);
     out.into_iter().map(|(_, l)| l).collect()
+}
+
+/// Wrapped groups: (at, inside, outside) to [decisions, exits].
+type Wraps = BTreeMap<(Vec<Seg>, Vec<Seg>, bool), [usize; 2]>;
+
+/// Re-keyed items taken out of `items` and counted in `wraps[group][slot]`:
+/// an item whose `key` (kind and text) is removed once and added once, so
+/// only its path changed. Grouped by the common path prefix `A` of the old
+/// path `P` and new path `P'`, and:
+/// - wrapped, `P' = A ++ W ++ rest(P)`: by `W`, not outside;
+/// - unwrapped, `P = A ++ W ++ rest(P')`: by `W`, outside;
+/// - otherwise by `P'` after `A`, not outside.
+fn fold<T, K: Ord>(
+    items: &mut Vec<(Mark, &T)>,
+    key: impl Fn(&T) -> K,
+    path: impl Fn(&T) -> &Vec<Seg>,
+    wraps: &mut Wraps,
+    slot: usize,
+) {
+    let mut seen: BTreeMap<K, [Vec<&T>; 2]> = BTreeMap::new();
+    for (m, x) in items.iter() {
+        seen.entry(key(x)).or_default()[usize::from(*m == Mark::Added)].push(x);
+    }
+    let mut gone = BTreeSet::new();
+    for (k, [r, a]) in seen {
+        let ([gone_one], [came_one]) = (&r[..], &a[..]) else {
+            continue;
+        };
+        let (p, q) = (path(gone_one), path(came_one));
+        let n = p.iter().zip(q).take_while(|(x, y)| x == y).count();
+        let (pr, qr) = (&p[n..], &q[n..]);
+        let (w, outside) = if qr.len() > pr.len() && qr.ends_with(pr) {
+            (&qr[..qr.len() - pr.len()], false)
+        } else if pr.len() > qr.len() && pr.ends_with(qr) {
+            (&pr[..pr.len() - qr.len()], true)
+        } else {
+            (qr, false)
+        };
+        wraps
+            .entry((p[..n].to_vec(), w.to_vec(), outside))
+            .or_default()[slot] += 1;
+        gone.insert(k);
+    }
+    items.retain(|(_, x)| !gone.contains(&key(x)));
 }
 
 /// The items of `old` and `new` beyond the other side's count of their

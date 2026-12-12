@@ -593,3 +593,187 @@ fn an_overload_with_new_parameters_is_paired_not_moved() {
         "{lines:?}"
     );
 }
+
+#[test]
+fn a_moved_function_with_a_new_condition_lists_it_under_the_new_key() {
+    let run = |m: &str| format!("use crate::{m}::helper;\nfn run() {{\n    helper();\n}}\n");
+    let d = diff_of(
+        &[
+            LIB,
+            ("src/a.rs", "pub fn helper() {\n    let x = 1;\n}\n"),
+            ("src/b.rs", &run("a")),
+        ],
+        &[
+            LIB,
+            (
+                "src/c.rs",
+                "pub fn helper() {\n    let x = 1;\n    if x > 1 {}\n}\n",
+            ),
+            ("src/b.rs", &run("c")),
+        ],
+    );
+    assert_eq!(d.moved, [("src/a.rs".into(), "src/c.rs".into(), 1)]);
+    let [c] = &d.changed[..] else {
+        panic!("{:?}", d.changed)
+    };
+    assert_eq!(
+        (c.key.path.as_str(), c.key.qual.as_str()),
+        ("src/c.rs", "helper")
+    );
+    assert_eq!(
+        c.lines,
+        [Line::Decision {
+            mark: Mark::Added,
+            kind: DecKind::Arm,
+            path: vec![],
+            text: "x > 1".into(),
+            line: 3,
+        }]
+    );
+}
+
+#[test]
+fn an_edited_condition_is_paired() {
+    let c = rs(
+        "fn f(qty: u8, limit: u8) {\n    if qty > limit {\n        g();\n    }\n}\n",
+        "fn f(qty: u8, limit: u8) {\n    if qty >= limit {\n        g();\n    }\n}\n",
+    );
+    assert_eq!(
+        c.lines,
+        [Line::Paired {
+            kind: DecKind::Arm,
+            path: vec![],
+            old: "qty > limit".into(),
+            new: "qty >= limit".into(),
+            line: 2,
+        }]
+    );
+}
+
+#[test]
+fn a_condition_whose_text_exists_elsewhere_is_not_paired() {
+    let c = rs(
+        "fn f() {\n    if a {}\n    if c {\n        if b {}\n    }\n}\n",
+        "fn f() {\n    if b {}\n    if c {\n        if b {}\n    }\n}\n",
+    );
+    let dec = |mark, text: &str| Line::Decision {
+        mark,
+        kind: DecKind::Arm,
+        path: vec![],
+        text: text.into(),
+        line: 2,
+    };
+    assert_eq!(c.lines, [dec(Mark::Removed, "a"), dec(Mark::Added, "b")]);
+    // the old text still found on the new side
+    let c = rs(
+        "fn f() {\n    if a {}\n    if c {\n        if a {}\n    }\n}\n",
+        "fn f() {\n    if b {}\n    if c {\n        if a {}\n    }\n}\n",
+    );
+    assert_eq!(c.lines, [dec(Mark::Removed, "a"), dec(Mark::Added, "b")]);
+}
+
+#[test]
+fn arm_and_loop_are_never_paired() {
+    let c = rs(
+        "fn f() {\n    if x {}\n}\n",
+        "fn f() {\n    while x2 {}\n}\n",
+    );
+    assert_eq!(
+        c.lines,
+        [
+            Line::Decision {
+                mark: Mark::Removed,
+                kind: DecKind::Arm,
+                path: vec![],
+                text: "x".into(),
+                line: 2,
+            },
+            Line::Decision {
+                mark: Mark::Added,
+                kind: DecKind::Loop,
+                path: vec![],
+                text: "while x2".into(),
+                line: 2,
+            },
+        ]
+    );
+}
+
+const NESTED: &str =
+    "if a {\n    if b {\n        if c {\n            return;\n        }\n    }\n}\n";
+
+/// `f` with `NESTED` as its body, wrapped in `if limit > 0` when `wrapped`.
+fn nested(wrapped: bool) -> String {
+    let (open, close, pad) = if wrapped {
+        ("    if limit > 0 {\n", "    }\n", "        ")
+    } else {
+        ("", "", "    ")
+    };
+    let body = NESTED.replace('\n', &format!("\n{pad}"));
+    let body = format!("{pad}{}\n", body.trim_end());
+    format!("fn f(limit: u8) {{\n{open}{body}{close}}}\n")
+}
+
+fn wrap(outside: bool) -> Line {
+    Line::Wrapped {
+        at: vec![],
+        inside: vec![Seg::Arm("limit > 0".into())],
+        outside,
+        decisions: 3,
+        exits: 1,
+    }
+}
+
+#[test]
+fn a_two_line_wrap_is_one_line() {
+    let c = rs(&nested(false), &nested(true));
+    assert_eq!(
+        c.lines,
+        [
+            Line::Decision {
+                mark: Mark::Added,
+                kind: DecKind::Arm,
+                path: vec![],
+                text: "limit > 0".into(),
+                line: 2,
+            },
+            wrap(false),
+        ]
+    );
+}
+
+#[test]
+fn an_unwrap_is_one_line() {
+    let c = rs(&nested(true), &nested(false));
+    assert_eq!(
+        c.lines,
+        [
+            Line::Decision {
+                mark: Mark::Removed,
+                kind: DecKind::Arm,
+                path: vec![],
+                text: "limit > 0".into(),
+                line: 2,
+            },
+            wrap(true),
+        ]
+    );
+}
+
+#[test]
+fn a_decision_moved_to_another_arm_is_one_line_under_the_common_parent() {
+    let c = rs(
+        "fn f() {\n    if p {\n        if x {\n            if a {}\n        }\n        if y {}\n    }\n}\n",
+        "fn f() {\n    if p {\n        if x {}\n        if y {\n            if a {}\n        }\n    }\n}\n",
+    );
+    assert_eq!(
+        c.lines,
+        [Line::Wrapped {
+            at: vec![Seg::Arm("p".into())],
+            inside: vec![Seg::Arm("y".into())],
+            outside: false,
+            decisions: 1,
+            exits: 0,
+        }]
+    );
+}
