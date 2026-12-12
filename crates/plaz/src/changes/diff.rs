@@ -405,7 +405,20 @@ pub struct Diff {
     /// (old path, new path, count), one per file pair.
     pub moved: Vec<(String, String, usize)>,
     pub renamed: Vec<(FnKey, FnKey)>,
+    /// Added functions that paired callers only gained as a candidate.
+    pub namesakes: Vec<Namesake>,
     pub comment_only: usize,
+}
+
+/// An added function and the paired functions whose only change is that
+/// some of their calls now may reach it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Namesake {
+    pub name: FnKey,
+    /// Calls that gained `name`.
+    pub calls: usize,
+    /// Sorted.
+    pub functions: Vec<FnKey>,
 }
 
 /// Old and new functions compared, moves and renames detected first: a
@@ -475,9 +488,60 @@ pub fn diff(old: &BTreeMap<FnKey, FnFacts>, new: &BTreeMap<FnKey, FnFacts>) -> D
             d.changed.push(c);
         }
     }
+    let mut joined: BTreeMap<FnKey, (usize, Vec<FnKey>)> = BTreeMap::new();
+    d.changed.retain(|c| {
+        let Some(gained) = only_joins(c, &d.added) else {
+            return true;
+        };
+        for k in gained {
+            let e = joined.entry(k).or_default();
+            e.0 += 1;
+            if !e.1.contains(&c.key) {
+                e.1.push(c.key.clone());
+            }
+        }
+        false
+    });
+    d.namesakes = joined
+        .into_iter()
+        .map(|(name, (calls, mut functions))| {
+            functions.sort();
+            Namesake {
+                name,
+                calls,
+                functions,
+            }
+        })
+        .collect();
     d.changed
         .sort_by_key(|c| (c.key.path.clone(), new[&c.key].start));
     d
+}
+
+/// One entry per line of `c` (the added keys that call gained) when every
+/// line is a one-of target that only gained added keys, else `None`.
+fn only_joins(c: &FnChange, added: &[FnKey]) -> Option<Vec<FnKey>> {
+    let mut out = vec![];
+    for l in &c.lines {
+        let Line::Target {
+            old: Tgt::OneOf(was, was_outside),
+            new: Tgt::OneOf(now, now_outside),
+            ..
+        } = l
+        else {
+            return None;
+        };
+        let gained: Vec<&FnKey> = now.iter().filter(|k| !was.contains(k)).collect();
+        if was_outside != now_outside
+            || gained.is_empty()
+            || !was.iter().all(|k| now.contains(k))
+            || !gained.iter().all(|k| added.contains(k))
+        {
+            return None;
+        }
+        out.extend(gained.into_iter().cloned());
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// The pairs of `removed` and `added` sharing a qualified name that each

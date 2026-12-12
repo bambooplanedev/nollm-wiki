@@ -865,3 +865,51 @@ fn pairing_needs_one_and_one_under_one_parent() {
         ]
     );
 }
+
+const A_GET: &str = "pub struct A;\nimpl A {\n    pub fn get(&self) {}\n}\n";
+const B_GET: &str = "pub struct B;\nimpl B {\n    pub fn get(&self) {}\n}\n";
+
+fn callers(extra: &str) -> String {
+    format!(
+        "pub fn f1(x: &T) {{\n    x.get();\n}}\npub fn f2(x: &T) {{\n    x.get();\n}}\npub fn f3(x: &T) {{\n    x.get();\n{extra}}}\n"
+    )
+}
+
+#[test]
+fn a_new_namesake_groups_the_functions_it_only_joins() {
+    let c = callers("");
+    let d = diff_of(
+        &[("a.rs", A_GET), ("c.rs", &c)],
+        &[("a.rs", A_GET), ("b.rs", B_GET), ("c.rs", &c)],
+    );
+    let [get] = &d.added[..] else {
+        panic!("{:?}", d.added)
+    };
+    assert_eq!((get.path.as_str(), get.qual.as_str()), ("b.rs", "B::get"));
+    assert!(d.changed.is_empty(), "{:?}", d.changed);
+    let [n] = &d.namesakes[..] else {
+        panic!("{:?}", d.namesakes)
+    };
+    assert_eq!((&n.name, n.calls), (get, 3));
+    let names: Vec<_> = n.functions.iter().map(|k| k.qual.as_str()).collect();
+    assert_eq!(names, ["f1", "f2", "f3"]);
+}
+
+#[test]
+fn a_function_with_another_change_stays_listed() {
+    let (c, c2) = (callers(""), callers("    if cond() {}\n"));
+    let d = diff_of(
+        &[("a.rs", A_GET), ("c.rs", &c)],
+        &[("a.rs", A_GET), ("b.rs", B_GET), ("c.rs", &c2)],
+    );
+    let [f3] = &d.changed[..] else {
+        panic!("{:?}", d.changed)
+    };
+    assert_eq!(f3.key.qual, "f3");
+    assert!(f3.lines.iter().any(|l| matches!(l, Line::Decision { .. })));
+    assert!(f3.lines.iter().any(|l| matches!(l, Line::Target { .. })));
+    let [n] = &d.namesakes[..] else {
+        panic!("{:?}", d.namesakes)
+    };
+    assert_eq!((n.calls, n.functions.len()), (2, 2));
+}
