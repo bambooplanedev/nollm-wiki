@@ -136,6 +136,13 @@ fn remove_takes_only_the_maps_pages() {
         ("index.md", "# index\n"),
     ];
     common::write_files(&out, &foreign);
+    common::write_files(
+        &out,
+        &[(
+            "map/changes/last-commit.md",
+            "---\ntags: [\"plaz\"]\nkind: changes\n---\nx\n",
+        )],
+    );
 
     assert!(out.join("map/index.md").is_file());
     let o = plaz(d.path(), &["--remove"]);
@@ -143,7 +150,8 @@ fn remove_takes_only_the_maps_pages() {
     assert!(!out.join("map/index.md").exists());
     // `write` counts a foreign file as left alone only where it would
     // overwrite one; with no pages to write it skips them silently.
-    assert_eq!(stdout(&o), format!("map: {written} removed\n"));
+    assert_eq!(stdout(&o), format!("map: {} removed\n", written + 1));
+    assert!(!out.join("map/changes").exists());
     for (path, text) in foreign {
         assert_eq!(read(out.join(path)), text);
     }

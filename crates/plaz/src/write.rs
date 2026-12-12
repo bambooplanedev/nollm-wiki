@@ -82,13 +82,65 @@ pub(crate) fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
     }
 }
 
+/// What a page is, by its `kind:` front matter line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The map: file, index and directory pages.
+    Map,
+    /// The pages of `map/changes/`: what changed in the logic.
+    Changes,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Map => "map",
+            Kind::Changes => "changes",
+        }
+    }
+}
+
+/// The exclusive writer lock of one vault, held until it drops. Code that
+/// writes holds one; code that needs it already held takes `&Lock` and never
+/// locks, so a lock cannot be taken twice in one call chain.
+#[derive(Debug)]
+pub struct Lock {
+    vault: PathBuf,
+    _file: std::fs::File,
+}
+
+impl Lock {
+    /// Panics when this lock is of another vault than `vault`.
+    pub fn assert_vault(&self, vault: &Path) {
+        assert_eq!(self.vault, vault, "a lock of another vault");
+    }
+}
+
+/// Blocks until `<vault>/.plaz-writer.lock` (made, with `vault`, when
+/// missing) is ours alone; the returned guard releases it on drop.
+pub fn lock(vault: &Path) -> Result<Lock, Error> {
+    std::fs::create_dir_all(vault).map_err(io(vault))?;
+    let path = vault.join(".plaz-writer.lock");
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(io(&path))?;
+    file.lock().map_err(io(&path))?;
+    Ok(Lock {
+        vault: vault.to_path_buf(),
+        _file: file,
+    })
+}
+
 /// Writes `pages` under `<vault>/map/`, each through a temporary file renamed
 /// over its path, leaving a file whose bytes are equal untouched and an empty
 /// file taken for absent; then removes each `.md` file under `map/` that is
-/// not in `pages` and whose front matter marks a map page (see
-/// `is_map_page`), each temporary file of a dead run, and each directory
+/// not in `pages` and whose front matter marks a page of `kind` (see
+/// `page_kind`), each temporary file of a dead run, and each directory
 /// under `map/` left empty. Nothing else is removed.
-pub fn write(vault: &Path, pages: &[Page]) -> Result<Written, Error> {
+pub fn write(vault: &Path, pages: &[Page], kind: Kind) -> Result<Written, Error> {
     let mut n = Written::default();
     let map = vault.join("map");
     std::fs::create_dir_all(&map).map_err(io(&map))?;
@@ -114,7 +166,7 @@ pub fn write(vault: &Path, pages: &[Page]) -> Result<Written, Error> {
         };
         if old.as_deref() == Some(page.content.as_bytes()) {
             n.unchanged += 1;
-        } else if old.as_deref().is_some_and(|b| !is_map_page(b)) {
+        } else if old.as_deref().is_some_and(|b| page_kind(b).is_none()) {
             eprintln!("warning: {}: not a map page, left alone", path.display());
             n.left_alone += 1;
         } else {
@@ -140,14 +192,14 @@ pub fn write(vault: &Path, pages: &[Page]) -> Result<Written, Error> {
         }
         ours.insert(path);
     }
-    n.removed = prune(&map, &ours)?;
+    n.removed = prune(&map, &ours, kind)?;
     Ok(n)
 }
 
 /// Removes the stale map pages and temporary files under `dir`, then
 /// `dir`'s empty subdirectories; the count of pages removed. A directory
 /// that cannot be listed is left alone, with a warning.
-fn prune(dir: &Path, ours: &BTreeSet<PathBuf>) -> Result<usize, Error> {
+fn prune(dir: &Path, ours: &BTreeSet<PathBuf>, kind: Kind) -> Result<usize, Error> {
     let mut removed = 0;
     let listed = std::fs::read_dir(dir).and_then(|d| d.map(|e| e.map(|e| e.path())).collect());
     let Ok(mut entries): Result<Vec<PathBuf>, _> = listed else {
@@ -156,22 +208,22 @@ fn prune(dir: &Path, ours: &BTreeSet<PathBuf>) -> Result<usize, Error> {
     };
     entries.sort();
     for path in entries {
-        let kind = std::fs::symlink_metadata(&path).map_err(io(&path))?;
-        if kind.is_dir() {
-            removed += prune(&path, ours)?;
+        let meta = std::fs::symlink_metadata(&path).map_err(io(&path))?;
+        if meta.is_dir() {
+            removed += prune(&path, ours, kind)?;
             if std::fs::read_dir(&path).is_ok_and(|mut d| d.next().is_none()) {
                 std::fs::remove_dir(&path).map_err(io(&path))?;
             }
-        } else if kind.is_file()
+        } else if meta.is_file()
             && path
                 .file_name()
                 .is_some_and(|n| n.to_string_lossy().ends_with(TMP))
         {
             std::fs::remove_file(&path).map_err(io(&path))?;
-        } else if kind.is_file()
+        } else if meta.is_file()
             && path.extension().is_some_and(|e| e == "md")
             && !ours.contains(&path)
-            && std::fs::read(&path).is_ok_and(|b| is_map_page(&b))
+            && std::fs::read(&path).is_ok_and(|b| page_kind(&b) == Some(kind))
         {
             std::fs::remove_file(&path).map_err(io(&path))?;
             removed += 1;
@@ -180,34 +232,75 @@ fn prune(dir: &Path, ours: &BTreeSet<PathBuf>) -> Result<usize, Error> {
     Ok(removed)
 }
 
-/// Do `bytes` open with front matter holding both lines a map page writes,
-/// `tags: ["plaz"]` and `kind: map`?
-fn is_map_page(bytes: &[u8]) -> bool {
+/// The kind of page `bytes` are: front matter holding `tags: ["plaz"]` and
+/// `kind: map` or `kind: changes`; none for anything else.
+fn page_kind(bytes: &[u8]) -> Option<Kind> {
     let text = String::from_utf8_lossy(bytes);
     let mut lines = text.lines();
     if lines.next() != Some("---") {
-        return false;
+        return None;
     }
     let front: Vec<&str> = lines.take_while(|l| *l != "---").collect();
-    front.contains(&"kind: map") && front.contains(&"tags: [\"plaz\"]")
+    if !front.contains(&"tags: [\"plaz\"]") {
+        return None;
+    }
+    [Kind::Map, Kind::Changes]
+        .into_iter()
+        .find(|k| front.contains(&format!("kind: {}", k.name()).as_str()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn page(p: &str, k: &str) -> Page {
+        Page {
+            rel_path: p.into(),
+            content: format!("---\ntags: [\"plaz\"]\nkind: {k}\n---\nx\n"),
+        }
+    }
+
     #[test]
-    fn only_front_matter_marks_a_map_page() {
-        assert!(is_map_page(
-            b"---\ntitle: x\ntags: [\"plaz\"]\nkind: map\n---\nbody\n"
+    fn a_write_prunes_only_its_own_kind() {
+        let d = tempfile::tempdir().unwrap();
+        let pages = [
+            page("map/a.md", "map"),
+            page("map/changes/last-commit.md", "changes"),
+        ];
+        write(d.path(), &pages, Kind::Map).unwrap();
+        let n = write(d.path(), &[], Kind::Map).unwrap();
+        assert_eq!(n.removed, 1);
+        assert!(d.path().join("map/changes/last-commit.md").is_file());
+        assert_eq!(write(d.path(), &[], Kind::Changes).unwrap().removed, 1);
+    }
+
+    #[test]
+    fn only_front_matter_marks_a_page_and_its_kind() {
+        let m = |k: &str, t: &str| {
+            page_kind(format!("---\ntitle: x\n{t}\nkind: {k}\n---\nbody\n").as_bytes())
+        };
+        let tag = "tags: [\"plaz\"]";
+        assert_eq!(m("map", tag), Some(Kind::Map));
+        assert_eq!(m("changes", tag), Some(Kind::Changes));
+        assert_eq!(m("map", "tags: [\"logic-map\"]"), None);
+        assert_eq!(m("mapping", tag), None);
+        assert_eq!(page_kind(b"---\ntitle: x\nkind: map\n---\nbody\n"), None);
+        assert_eq!(page_kind(b"---\ntitle: x\n---\nkind: map\n"), None);
+        assert_eq!(page_kind(b"kind: map\n"), None);
+    }
+
+    #[test]
+    fn the_lock_excludes_until_its_guard_drops() {
+        let d = tempfile::tempdir().unwrap();
+        let vault = d.path().join("v");
+        let guard = lock(&vault).unwrap();
+        let f = std::fs::File::open(vault.join(".plaz-writer.lock")).unwrap();
+        assert!(matches!(
+            f.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
         ));
-        assert!(!is_map_page(b"---\ntitle: x\nkind: map\n---\nbody\n"));
-        assert!(!is_map_page(
-            b"---\ntitle: x\ntags: [\"logic-map\"]\nkind: map\n---\nbody\n"
-        ));
-        assert!(!is_map_page(b"---\ntitle: x\n---\nkind: map\n"));
-        assert!(!is_map_page(b"kind: map\n"));
-        assert!(!is_map_page(b"---\nkind: mapping\n---\n"));
+        drop(guard);
+        assert!(f.try_lock().is_ok());
     }
 
     #[test]

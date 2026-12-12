@@ -4,7 +4,7 @@
 //! tree; each top directory's functions are on a page of its own.
 
 use crate::model::{FnId, Project, Target};
-use crate::names::{Names, INDEX};
+use crate::names::{Names, CHANGES, INDEX};
 use crate::render::{inline_code, link, link_text, md_text, yaml_str, Page};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -211,6 +211,10 @@ pub fn index(p: &Project, names: &Names) -> Index {
         )
     };
     let mut index = head("Index") + &intro() + "\n";
+    index.push_str(&format!(
+        "\nChanges: [[{}|Last commit]] · [[{}|This branch]]\n",
+        CHANGES[0], CHANGES[1]
+    ));
     let mut pages = Vec::new();
     let mut listed = String::new();
     for (dir, (body, count, ..)) in &bodies {

@@ -9,6 +9,9 @@ use wiki_code::model::CodeItemKind;
 /// are taken before any source file's.
 pub const INDEX: &str = "map/index";
 
+/// The ids of the change pages, taken like `INDEX` before any file's.
+pub const CHANGES: [&str; 2] = ["map/changes/last-commit", "map/changes/this-branch"];
+
 pub struct Names {
     pages: BTreeMap<String, String>,
     index_pages: BTreeMap<String, String>,
@@ -76,7 +79,7 @@ pub fn names(r: &Resolved) -> Names {
             })
             .collect()
     };
-    let mut taken = BTreeSet::from([INDEX.to_string()]);
+    let mut taken = BTreeSet::from([INDEX, CHANGES[0], CHANGES[1]].map(String::from));
     let dirs: BTreeSet<&str> = (p.files.keys())
         .filter_map(|p| Some(p.split_once('/')?.0))
         .collect();
