@@ -40,7 +40,9 @@ fn remainder(text: &str, fns: &[(usize, usize)]) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     for (i, line) in text.lines().enumerate() {
         if !fns.iter().any(|&(a, b)| (a..=b).contains(&(i + 1))) {
-            line.chars().filter(|c| !c.is_whitespace()).for_each(|c| c.hash(&mut h));
+            line.chars()
+                .filter(|c| !c.is_whitespace())
+                .for_each(|c| c.hash(&mut h));
         }
     }
     h.finish()
@@ -54,7 +56,10 @@ fn outside(r: &Resolved, dir: &Path) -> Outside {
             let fns: Vec<(usize, usize)> = (file.flows.keys())
                 .map(|&i| (file.code.items[i].start_line, file.code.items[i].end_line))
                 .collect();
-            (path.clone(), remainder(&String::from_utf8_lossy(&text), &fns))
+            (
+                path.clone(),
+                remainder(&String::from_utf8_lossy(&text), &fns),
+            )
         })
         .collect()
 }

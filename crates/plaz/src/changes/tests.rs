@@ -945,7 +945,10 @@ fn an_edit_beside_a_call_with_a_new_target_is_still_listed() {
     let new = old.replace("x * 2", "x * 7");
     let c = change(
         &[("a.rs", old)],
-        &[("a.rs", &new), ("b.rs", "pub fn helper(y: u8) -> u8 {\n    y\n}\n")],
+        &[
+            ("a.rs", &new),
+            ("b.rs", "pub fn helper(y: u8) -> u8 {\n    y\n}\n"),
+        ],
         "a.rs",
         "k",
     );
@@ -960,11 +963,18 @@ fn an_edit_beside_a_call_with_a_new_target_is_still_listed() {
     // a new target alone is no code change
     let c = change(
         &[("a.rs", old)],
-        &[("a.rs", old), ("b.rs", "pub fn helper(y: u8) -> u8 {\n    y\n}\n")],
+        &[
+            ("a.rs", old),
+            ("b.rs", "pub fn helper(y: u8) -> u8 {\n    y\n}\n"),
+        ],
         "a.rs",
         "k",
     );
-    assert!(matches!(c.lines[..], [Line::Target { .. }]), "{:?}", c.lines);
+    assert!(
+        matches!(c.lines[..], [Line::Target { .. }]),
+        "{:?}",
+        c.lines
+    );
 }
 
 fn paired(kind: DecKind, path: &[&str], old: &str, new: &str, line: usize) -> Line {
@@ -981,10 +991,7 @@ fn paired(kind: DecKind, path: &[&str], old: &str, new: &str, line: usize) -> Li
 fn an_edited_condition_with_children_is_one_paired_line() {
     let old = "fn f(p: u8, q: bool) {\n    if p == 0 {\n        if q {\n            g();\n        }\n        return;\n    } else {\n        return;\n    }\n}\n";
     let c = rs(old, &old.replace("p == 0", "p != 0"));
-    assert_eq!(
-        c.lines,
-        [paired(DecKind::Arm, &[], "p == 0", "p != 0", 2)]
-    );
+    assert_eq!(c.lines, [paired(DecKind::Arm, &[], "p == 0", "p != 0", 2)]);
 }
 
 #[test]

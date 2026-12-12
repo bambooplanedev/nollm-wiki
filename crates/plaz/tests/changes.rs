@@ -163,7 +163,10 @@ fn a_new_branch_at_the_default_commit_has_no_logic_changes() {
     commit(&repo, "one");
     git(&repo, &["checkout", "-q", "-b", "feat"]);
     let (_, branch) = pages(&repo);
-    assert!(branch.contains("No changes in function logic.\n"), "{branch}");
+    assert!(
+        branch.contains("No changes in function logic.\n"),
+        "{branch}"
+    );
     assert!(!branch.contains("outside functions"), "{branch}");
     assert!(!branch.contains("On the default branch"), "{branch}");
 }
@@ -171,7 +174,10 @@ fn a_new_branch_at_the_default_commit_has_no_logic_changes() {
 #[test]
 fn code_outside_functions_names_its_files() {
     let a = format!("pub const N: u8 = 1;\n\n{PLACE_1}");
-    let (_d, repo) = repo(&[("src/a.rs", &a), ("src/b.py", "X = 1\n\ndef k():\n    return X\n")]);
+    let (_d, repo) = repo(&[
+        ("src/a.rs", &a),
+        ("src/b.py", "X = 1\n\ndef k():\n    return X\n"),
+    ]);
     commit(&repo, "one");
     common::write_files(
         &repo,
@@ -190,7 +196,11 @@ fn code_outside_functions_names_its_files() {
     );
 
     // functions edited, added and spaced apart: no such line
-    let added = format!("{}\n\npub fn more(x: u8) {{\n    if x > 3 {{}}\n}}\n", a.replace("N: u8 = 1", "N: u8 = 2").replace(PLACE_1, PLACE_2));
+    let added = format!(
+        "{}\n\npub fn more(x: u8) {{\n    if x > 3 {{}}\n}}\n",
+        a.replace("N: u8 = 1", "N: u8 = 2")
+            .replace(PLACE_1, PLACE_2)
+    );
     common::write_files(&repo, &[("src/a.rs", &added)]);
     commit(&repo, "functions");
     let (last, _) = pages(&repo);
@@ -198,7 +208,15 @@ fn code_outside_functions_names_its_files() {
     assert!(!last.contains("outside functions"), "{last}");
 
     // a count line comes first
-    common::write_files(&repo, &[("src/a.rs", &added.replace("N: u8 = 2", "N: u8 = 3").replace("x > 3", "x > 4"))]);
+    common::write_files(
+        &repo,
+        &[(
+            "src/a.rs",
+            &added
+                .replace("N: u8 = 2", "N: u8 = 3")
+                .replace("x > 3", "x > 4"),
+        )],
+    );
     commit(&repo, "both");
     let (last, _) = pages(&repo);
     assert!(
