@@ -58,7 +58,7 @@ fn a_shell_script_with_no_extension_gets_a_map_page() {
     let (_d, vault) = common::built(&[("scripts/deploy", src), ("scripts/README", readme)]);
     assert_eq!(
         common::map_page(&vault, "map/scripts/deploy"),
-        "---\ntitle: \"deploy · scripts\"\ntags: [\"plaz\"]\nkind: map\nsource: \"scripts/deploy\"\n---\nCode: `scripts/deploy:1-5`\n\nNot covered yet: shell flowcharts.\n"
+        "---\ntitle: \"deploy · scripts\"\ntags: [\"plaz\"]\nkind: map\nsource: \"scripts/deploy\"\n---\n# deploy · scripts\nCode: `scripts/deploy:1-5`\n\nNot covered yet: shell flowcharts.\n"
     );
     // A file with no extension and no shebang gets no page.
     let mut pages: Vec<_> = std::fs::read_dir(vault.join("map/scripts"))
@@ -3389,7 +3389,7 @@ fn the_index_lists_every_charted_function_from_the_top_down() {
     let (_d, vault) = common::built(&index_tree());
     assert_eq!(
         common::map_page(&vault, "map/index"),
-        format!("---\ntitle: \"Index\"\ntags: [\"plaz\"]\nkind: map\n---\n{INTRO}\n\n## Directories\n- [[map/index/src|src]] · 15 functions listed\n")
+        format!("---\ntitle: \"Index\"\ntags: [\"plaz\"]\nkind: map\n---\n# Index\n{INTRO}\n\n## Directories\n- [[map/index/src|src]] · 15 functions listed\n")
     );
     let m = |a: &str, t: &str| format!("[[map/src/main_rs#{a}|{t}]]");
     let x = |a: &str, t: &str| format!("[[map/src/aux_rs#{a}|{t}]]");
@@ -3399,6 +3399,7 @@ fn the_index_lists_every_charted_function_from_the_top_down() {
         "tags: [\"plaz\"]".into(),
         "kind: map".into(),
         "---".into(),
+        "# Index · src".into(),
         "The trees that start in a file under `src/`, from the [[map/index|index]]. A tree follows certain calls into other directories; a function of `src/` first reached from another directory is listed on that directory's page. ".to_string() + INTRO,
         String::new(),
         "## Not called by any charted function".into(),
@@ -3538,7 +3539,7 @@ fn the_index_takes_its_page_ids_before_any_source_file() {
     let (_d, vault) = common::built(&[("index", script), ("src/a.rs", "fn f() {}\n")]);
     let index = common::map_page(&vault, "map/index");
     assert!(
-        index.contains("\nkind: map\n---\nEvery charted function"),
+        index.contains("\nkind: map\n---\n# Index\nEvery charted function"),
         "{index}"
     );
     assert!(
@@ -3697,4 +3698,16 @@ fn a_c_call_that_never_returns_is_a_node_of_its_own() {
         "{e:#?}"
     );
     assert!(e.contains(&"exit(1) --> exit(1)".to_string()), "{e:#?}");
+}
+
+#[test]
+fn every_page_starts_with_its_title_as_a_heading() {
+    let (_d, vault) = common::built(&[
+        ("pkg/__init__.py", "def f():\n    pass\n"),
+        ("src/a.rs", "fn f() {}\n"),
+    ]);
+    let page = common::map_page(&vault, "map/pkg/__init___py");
+    assert!(page.contains("\n---\n# \\_\\_init\\_\\_.py · pkg\n"), "{page}");
+    assert!(common::map_page(&vault, "map/index").contains("\n---\n# Index\n"));
+    assert!(common::map_page(&vault, "map/index/src").contains("\n---\n# Index · src\n"));
 }

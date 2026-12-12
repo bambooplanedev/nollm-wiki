@@ -43,6 +43,24 @@ pub fn link_text(s: &str) -> String {
         .collect()
 }
 
+/// `s` as plain Markdown text: every punctuation char Markdown or Obsidian
+/// could read as syntax is backslash-escaped, a line break becomes a space.
+pub fn md_text(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            '\r' | '\n' => out.push(' '),
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#' | '|' | '$' | '%' | '~' | '='
+            | '^' | '!' | '{' | '}' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// `s` as a double-quoted YAML scalar.
 pub fn yaml_str(s: &str) -> String {
     let mut out = String::from("\"");
@@ -178,9 +196,10 @@ fn head(path: &str, file: &File, links: &Links) -> String {
         format!("{name} · {dir}")
     };
     let mut out = format!(
-        "---\ntitle: {}\ntags: [\"plaz\"]\nkind: map\nsource: {}\n---\n",
+        "---\ntitle: {}\ntags: [\"plaz\"]\nkind: map\nsource: {}\n---\n# {}\n",
         yaml_str(&title),
-        yaml_str(path)
+        yaml_str(path),
+        md_text(&title)
     );
     out.push_str(&format!("Code: {}\n", links.code(path, 1, file.lines)));
     if file.syntax_errors {
@@ -292,6 +311,13 @@ fn defined_at(resolved: &Resolved, names: &Names, me: &FnId) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn md_text_escapes_what_markdown_would_read() {
+        assert_eq!(md_text("__init__.py · pkg"), "\\_\\_init\\_\\_.py · pkg");
+        assert_eq!(md_text("a*b[c]<T>#x|y"), "a\\*b\\[c\\]\\<T\\>\\#x\\|y");
+        assert_eq!(md_text("a\nb"), "a b");
+    }
 
     #[test]
     fn inline_code_fences_past_the_longest_backtick_run() {
