@@ -938,3 +938,96 @@ fn git_unsets_only_the_repository_local_variables() {
         assert!(!removed.iter().any(|r| r == k), "{k} removed");
     }
 }
+
+#[test]
+fn an_edit_beside_a_call_with_a_new_target_is_still_listed() {
+    let old = "fn k(x: u8) -> u8 {\n    let y = x * 2;\n    helper(y)\n}\n";
+    let new = old.replace("x * 2", "x * 7");
+    let c = change(
+        &[("a.rs", old)],
+        &[("a.rs", &new), ("b.rs", "pub fn helper(y: u8) -> u8 {\n    y\n}\n")],
+        "a.rs",
+        "k",
+    );
+    assert!(
+        matches!(
+            c.lines[..],
+            [Line::Target { .. }, Line::OutsideCode { start: 1, end: 4 }]
+        ),
+        "{:?}",
+        c.lines
+    );
+    // a new target alone is no code change
+    let c = change(
+        &[("a.rs", old)],
+        &[("a.rs", old), ("b.rs", "pub fn helper(y: u8) -> u8 {\n    y\n}\n")],
+        "a.rs",
+        "k",
+    );
+    assert!(matches!(c.lines[..], [Line::Target { .. }]), "{:?}", c.lines);
+}
+
+fn paired(kind: DecKind, path: &[&str], old: &str, new: &str, line: usize) -> Line {
+    Line::Paired {
+        kind,
+        path: path.iter().map(|p| Seg::Arm((*p).into())).collect(),
+        old: old.into(),
+        new: new.into(),
+        line,
+    }
+}
+
+#[test]
+fn an_edited_condition_with_children_is_one_paired_line() {
+    let old = "fn f(p: u8, q: bool) {\n    if p == 0 {\n        if q {\n            g();\n        }\n        return;\n    } else {\n        return;\n    }\n}\n";
+    let c = rs(old, &old.replace("p == 0", "p != 0"));
+    assert_eq!(
+        c.lines,
+        [paired(DecKind::Arm, &[], "p == 0", "p != 0", 2)]
+    );
+}
+
+#[test]
+fn an_edited_loop_header_with_a_nested_decision_is_one_paired_line() {
+    let old = "fn f(i: u8, n: u8, x: bool) {\n    while i < n {\n        if x {\n            break;\n        }\n    }\n}\n";
+    let c = rs(old, &old.replace("i < n", "i <= n"));
+    assert_eq!(
+        c.lines,
+        [paired(DecKind::Loop, &[], "while i < n", "while i <= n", 2)]
+    );
+}
+
+#[test]
+fn nested_edited_conditions_are_two_paired_lines() {
+    let old = "fn f(p: u8, q: u8) {\n    if p == 0 {\n        if q == 1 {\n            return;\n        }\n    }\n}\n";
+    let new = old.replace("p == 0", "p != 0").replace("q == 1", "q != 1");
+    assert_eq!(
+        rs(old, &new).lines,
+        [
+            paired(DecKind::Arm, &[], "p == 0", "p != 0", 2),
+            paired(DecKind::Arm, &["p != 0"], "q == 1", "q != 1", 3),
+        ]
+    );
+}
+
+#[test]
+fn a_wrap_of_exits_beside_a_removed_condition_stays_a_wrap() {
+    let c = rs(
+        "fn f(limit: u8) {\n    if z {}\n    return;\n}\n",
+        "fn f(limit: u8) {\n    if limit > 0 {\n        return;\n    }\n}\n",
+    );
+    assert_eq!(
+        c.lines,
+        [
+            arm(Mark::Removed, &[], "z", 2),
+            arm(Mark::Added, &[], "limit > 0", 2),
+            Line::Wrapped {
+                at: vec![],
+                inside: vec![Seg::Arm("limit > 0".into())],
+                outside: false,
+                decisions: 0,
+                exits: 1,
+            },
+        ]
+    );
+}

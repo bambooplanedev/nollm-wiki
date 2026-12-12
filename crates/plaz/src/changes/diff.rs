@@ -1,6 +1,6 @@
 //! Old and new functions compared.
 
-use super::facts::{Call, DecKind, Decision, FnFacts, FnKey, Seg, Tgt};
+use super::facts::{Call, DecKind, Decision, Exit, FnFacts, FnKey, Seg, Tgt};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +16,8 @@ pub enum Line {
         old: String,
         new: String,
     },
-    /// `line` is the new side's, the old side's for a removed decision.
+    /// `line` is the new side's, the old side's for a removed decision;
+    /// a removed decision's path names edited conditions by their new text.
     Decision {
         mark: Mark,
         kind: DecKind,
@@ -90,26 +91,10 @@ pub fn compare(old: &FnFacts, new: &FnFacts, map: &BTreeMap<FnKey, FnKey>) -> Fn
             new: new.signature.clone(),
         });
     }
-    let dec = |d: &Decision| (d.kind, d.text.clone(), d.path.clone());
-    let mut decs = marked(&old.decisions, &new.decisions, dec);
-    let mut exits = marked(&old.exits, &new.exits, |e| {
-        (e.kind, e.text.clone(), e.path.clone())
-    });
-    let mut wraps = Wraps::new();
-    fold(
-        &mut decs,
-        |d| (d.kind, d.text.clone()),
-        |d| &d.path,
-        &mut wraps,
-        0,
-    );
-    fold(
-        &mut exits,
-        |e| (e.kind, e.text.clone()),
-        |e| &e.path,
-        &mut wraps,
-        1,
-    );
+    // The old side read through its edited conditions, so what stayed
+    // under one keys equal and is no change.
+    let (od, oe) = rekeyed(old, &edits(old, new));
+    let (mut decs, mut exits, wraps) = folded(&od, &oe, new);
     // An edited condition: the only removed and the only added decision
     // under one parent, of one kind, neither text found on the other side.
     // The head of a wrapped group (its `inside[0]` at `at`) stays a line.
@@ -185,11 +170,12 @@ pub fn compare(old: &FnFacts, new: &FnFacts, map: &BTreeMap<FnKey, FnKey>) -> Fn
         line: e.line,
     }));
     lines.extend(calls(old, new, map));
-    let outside = match &lines[..] {
-        [] => old.hash.tokens != new.hash.tokens,
-        [Line::Signature { .. }] => old.hash.body != new.hash.body,
-        _ => false,
+    // Target lines come from other files: they explain no edit in here.
+    let (rest, differs) = match &lines[..] {
+        [Line::Signature { .. }, rest @ ..] => (rest, old.hash.body != new.hash.body),
+        all => (all, old.hash.tokens != new.hash.tokens),
     };
+    let outside = differs && rest.iter().all(|l| matches!(l, Line::Target { .. }));
     if outside {
         lines.push(Line::OutsideCode {
             start: new.start,
@@ -258,6 +244,117 @@ fn calls(old: &FnFacts, new: &FnFacts, map: &BTreeMap<FnKey, FnKey>) -> Vec<Line
     out.extend(added.into_iter().map(call));
     out.sort_by_key(|(line, _)| *line);
     out.into_iter().map(|(_, l)| l).collect()
+}
+
+/// The kind, text and path a decision compares on.
+fn dec_key(d: &Decision) -> (DecKind, String, Vec<Seg>) {
+    (d.kind, d.text.clone(), d.path.clone())
+}
+
+/// The marked decisions and exits of `od`, `oe` (the old side) and `new`,
+/// re-keyed items folded into wrapped groups.
+type Folded<'a> = (Vec<(Mark, &'a Decision)>, Vec<(Mark, &'a Exit)>, Wraps);
+
+fn folded<'a>(od: &'a [Decision], oe: &'a [Exit], new: &'a FnFacts) -> Folded<'a> {
+    let mut decs = marked(od, &new.decisions, dec_key);
+    let mut exits = marked(oe, &new.exits, |e| (e.kind, e.text.clone(), e.path.clone()));
+    let mut wraps = Wraps::new();
+    fold(
+        &mut decs,
+        |d| (d.kind, d.text.clone()),
+        |d| &d.path,
+        &mut wraps,
+        0,
+    );
+    fold(
+        &mut exits,
+        |e| (e.kind, e.text.clone()),
+        |e| &e.path,
+        &mut wraps,
+        1,
+    );
+    (decs, exits, wraps)
+}
+
+/// An edited condition: its parent path (new side), old text, new text.
+type Edit = (Vec<Seg>, String, String);
+
+/// The edited conditions of `old` against `new`: the only removed and the
+/// only added decision under one parent, of one kind, neither text found
+/// on the other side, found before any folding (an edited condition
+/// changes the path of all it holds); deeper ones with the old side read
+/// through those above. An edit whose new condition still heads a wrapped
+/// group once read through is a wrap beside a removed condition: dropped.
+fn edits(old: &FnFacts, new: &FnFacts) -> Vec<Edit> {
+    let mut found: Vec<Edit> = vec![];
+    loop {
+        let (od, _) = rekeyed(old, &found);
+        let mut under: BTreeMap<&[Seg], [Vec<&Decision>; 2]> = BTreeMap::new();
+        for (m, d) in marked(&od, &new.decisions, dec_key) {
+            under.entry(&d.path).or_default()[usize::from(m == Mark::Added)].push(d);
+        }
+        let more: Vec<Edit> = under
+            .into_iter()
+            .filter_map(|(p, [r, a])| match (&r[..], &a[..]) {
+                ([r], [a])
+                    if r.kind == a.kind
+                        && !new.decisions.iter().any(|d| d.text == r.text)
+                        && !old.decisions.iter().any(|d| d.text == a.text) =>
+                {
+                    Some((p.to_vec(), r.text.clone(), a.text.clone()))
+                }
+                _ => None,
+            })
+            .filter(|e| !found.contains(e))
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        found.extend(more);
+    }
+    let (od, oe) = rekeyed(old, &found);
+    let (_, _, wraps) = folded(&od, &oe, new);
+    found.retain(|(p, _, n)| {
+        !wraps
+            .keys()
+            .any(|(at, inside, _)| at == p && inside.first().and_then(seg_text) == Some(n))
+    });
+    found
+}
+
+/// The decisions and exits of `old`, their paths read through `edits`.
+fn rekeyed(old: &FnFacts, edits: &[Edit]) -> (Vec<Decision>, Vec<Exit>) {
+    let ds = (old.decisions.iter())
+        .map(|d| Decision {
+            path: through(&d.path, edits),
+            ..d.clone()
+        })
+        .collect();
+    let es = (old.exits.iter())
+        .map(|e| Exit {
+            path: through(&e.path, edits),
+            ..e.clone()
+        })
+        .collect();
+    (ds, es)
+}
+
+/// `path` with each segment naming an edited condition's old text, under
+/// its parent (compared already read through), renamed to the new text.
+fn through(path: &[Seg], edits: &[Edit]) -> Vec<Seg> {
+    let mut out: Vec<Seg> = Vec::with_capacity(path.len());
+    for s in path {
+        let new = seg_text(s).and_then(|t| edits.iter().find(|(p, o, _)| *p == out && o == t));
+        out.push(match (new, s) {
+            (Some((_, _, n)), Seg::Head(_)) => Seg::Head(n.clone()),
+            (Some((_, _, n)), Seg::Arm(_)) => Seg::Arm(n.clone()),
+            (Some((_, _, n)), Seg::Else(_)) => Seg::Else(n.clone()),
+            (Some((_, _, n)), Seg::Loop(_)) => Seg::Loop(n.clone()),
+            (Some((_, _, n)), Seg::LoopElse(_)) => Seg::LoopElse(n.clone()),
+            _ => s.clone(),
+        });
+    }
+    out
 }
 
 /// The decision text a path segment stands for, if any.
