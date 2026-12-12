@@ -402,6 +402,6 @@ fn a_chart_names_its_function() {
         text.starts_with("```mermaid\nflowchart TD\n    accTitle: A::f<T>\n"),
         "{text}"
     );
-    let text = chart("a\nb", "a.rs", &flow_of(vec![]));
-    assert!(text.contains("    accTitle: a b\n"), "{text}");
+    let text = chart("a\r\nb", "a.rs", &flow_of(vec![]));
+    assert!(text.contains("    accTitle: a  b\n"), "{text}");
 }

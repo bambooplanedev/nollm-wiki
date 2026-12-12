@@ -1213,7 +1213,7 @@ fn a_project_function_beside_an_outside_alias_of_the_same_name_stays_in_the_proj
 const F_SRC: &str = "fn f(x: u8, cb: impl Fn()) -> u8 {\n    // REQ-417. Small inputs skip the cache.\n    // The cache is cold at start.\n    if x < 3 {\n        cb();\n        return 0;\n    } else if let Some(y) = g(x) {\n        h(y)?;\n    } else {\n        k();\n    }\n    for i in 0..x {\n        if i == 2 { break; }\n    }\n    match x {\n        1 | 2 => m(),\n        n if n > 9 => panic!(\"big\"),\n        _ => {}\n    }\n    x\n}\n";
 const LOOPS: &str = "fn g(xs: &[u8]) {\n    'outer: for x in xs {\n        for y in xs {\n            if y > x {\n                continue 'outer;\n            }\n            if y == x {\n                break 'outer;\n            }\n            if *y == 0 {\n                continue;\n            }\n            if *y == 9 {\n                return;\n            }\n            w();\n        }\n    }\n    z();\n}\n";
 const LET_ELSE: &str = "fn f(xs: &[u8]) {\n    for x in xs {\n        // skip empties\n        let Some(v) = get(x) else {\n            continue;\n        };\n        use_it(v);\n    }\n}\n";
-const HOSTILE: &str = "struct W<T>(T);\nimpl<T: std::fmt::Display> std::fmt::Display for W<T> {\n    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { if \"a|b\" != \"<x>\" { g(\"]] {} `y` #z\"); Ok(()) } else { Ok(()) } }\n}\n";
+const HOSTILE: &str = "struct W<T>(T);\nimpl<T: std::fmt::Display> std::fmt::Display for W<T> {\n    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { if \"a|b\" != \"<x>\" { g(\"]] {} `y` #z\"); Ok(()) } else { Ok(()) } }\n}\nfn r#try() { g(1); }\n";
 
 #[test]
 fn mermaid_labels_escape_every_hostile_char() {
@@ -1431,7 +1431,7 @@ fn every_chart_parses_with_mermaid_cli() {
         }
     }
     // The fixture's functions, one chart each (a nested `inner` is drawn inside `f`).
-    assert_eq!(n, 12, "a function vanished from the map, or one was added");
+    assert_eq!(n, 13, "a function vanished from the map, or one was added");
 }
 
 #[test]
