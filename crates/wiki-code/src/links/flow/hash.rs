@@ -11,10 +11,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 /// within one process only, never stored.
 pub(super) fn code_hash(source: &Source, node: Node, python: bool) -> CodeHash {
     let base = node.start_position().column;
-    let (tokens, _) = leaves(source, node, base, python);
-    let (body, body_len) = node
-        .child_by_field_name("body")
-        .map_or((0, 0), |b| leaves(source, b, base, python));
+    let body = node.child_by_field_name("body");
+    let docstring = body.filter(|_| python).and_then(|b| docstring(source, b));
+    let (tokens, _) = leaves(source, node, base, python, docstring);
+    let (body, body_len) = body.map_or((0, 0), |b| leaves(source, b, base, python, docstring));
     let mut h = DefaultHasher::new();
     source.text().get(node.byte_range()).hash(&mut h);
     CodeHash {
@@ -25,17 +25,42 @@ pub(super) fn code_hash(source: &Source, node: Node, python: bool) -> CodeHash {
     }
 }
 
+/// A leaf, or the text inside a node between its children.
+enum Part<'a> {
+    Node(Node<'a>),
+    Gap(usize, usize),
+}
+
 /// The hash of `root`'s leaves outside comments (each comment skipped with
-/// its subtree: a Rust doc comment has children) and their characters. In
-/// Python a body's leading docstring is skipped too, and a leaf that starts
-/// a line carries its column minus `base`: the indent is the block.
-fn leaves(source: &Source, root: Node, base: usize, python: bool) -> (u64, usize) {
+/// its subtree: a Rust doc comment has children) and of the text between a
+/// node's children that is not blank (a string's text around an escape, a
+/// format spec, a raw string's prefix), with their characters. The node
+/// `skip` (a docstring) is left out; in Python a leaf that starts a line
+/// carries its column minus `base`: the indent is the block.
+fn leaves(
+    source: &Source,
+    root: Node,
+    base: usize,
+    python: bool,
+    skip: Option<usize>,
+) -> (u64, usize) {
     let text = source.text();
     let mut h = DefaultHasher::new();
     let mut chars = 0;
-    let mut stack = vec![root];
-    while let Some(n) = stack.pop() {
-        if source.is_comment(n) || (python && is_docstring(source, n)) {
+    let mut stack = vec![Part::Node(root)];
+    while let Some(part) = stack.pop() {
+        let n = match part {
+            Part::Gap(a, b) => {
+                let gap = text.get(a..b).unwrap_or("");
+                if !gap.trim().is_empty() {
+                    gap.hash(&mut h);
+                    chars += gap.chars().count();
+                }
+                continue;
+            }
+            Part::Node(n) => n,
+        };
+        if source.is_comment(n) || Some(n.id()) == skip {
             continue;
         }
         if n.child_count() == 0 {
@@ -52,25 +77,33 @@ fn leaves(source: &Source, root: Node, base: usize, python: bool) -> (u64, usize
             }
             continue;
         }
+        let mut parts = Vec::new();
+        let mut at = n.start_byte();
         let mut cursor = n.walk();
-        let kids: Vec<Node> = n.children(&mut cursor).collect();
-        stack.extend(kids.into_iter().rev());
+        for c in n.children(&mut cursor) {
+            if c.start_byte() > at {
+                parts.push(Part::Gap(at, c.start_byte()));
+            }
+            parts.push(Part::Node(c));
+            at = at.max(c.end_byte());
+        }
+        if n.end_byte() > at {
+            parts.push(Part::Gap(at, n.end_byte()));
+        }
+        stack.extend(parts.into_iter().rev());
     }
     (h.finish(), chars)
 }
 
-/// A string statement that comes first in a Python block, comments aside.
-fn is_docstring(source: &Source, n: Node) -> bool {
-    n.kind() == "expression_statement"
-        && n.named_child_count() == 1
-        && n.named_child(0).is_some_and(|s| s.kind() == "string")
-        && n.parent().is_some_and(|block| {
-            let mut cursor = block.walk();
-            block.kind() == "block"
-                && (block.named_children(&mut cursor))
-                    .find(|c| !source.is_comment(*c))
-                    .is_some_and(|first| first.id() == n.id())
-        })
+/// The id of a Python function body's leading string statement, comments
+/// aside: its docstring.
+fn docstring(source: &Source, body: Node) -> Option<usize> {
+    let mut cursor = body.walk();
+    let first = (body.named_children(&mut cursor)).find(|c| !source.is_comment(*c))?;
+    (first.kind() == "expression_statement"
+        && first.named_child_count() == 1
+        && first.named_child(0).is_some_and(|s| s.kind() == "string"))
+    .then(|| first.id())
 }
 
 #[cfg(test)]
@@ -113,6 +146,34 @@ mod tests {
         assert_ne!(a.tokens, c.tokens);
         let a = hash_of("a.cpp", "void f() { g(\"a b\"); }\n");
         let b = hash_of("a.cpp", "void f() { g(\"a  b\"); }\n");
+        assert_ne!(a.tokens, b.tokens);
+    }
+
+    #[test]
+    fn text_between_a_nodes_children_counts_in_a_python_string() {
+        let a = hash_of("a.py", "def f(e):\n    print(\"a\\nb\" % e)\n");
+        let b = hash_of("a.py", "def f(e):\n    print(\"c\\nb\" % e)\n");
+        assert_ne!((a.tokens, a.body), (b.tokens, b.body));
+    }
+
+    #[test]
+    fn a_changed_format_spec_counts() {
+        let a = hash_of("a.py", "def f(x):\n    g(f\"{x:>10}\")\n");
+        let b = hash_of("a.py", "def f(x):\n    g(f\"{x:<10}\")\n");
+        assert_ne!((a.tokens, a.body), (b.tokens, b.body));
+    }
+
+    #[test]
+    fn a_raw_and_a_raw_byte_string_differ() {
+        let a = hash_of("a.rs", "fn f() { g(r\"z\"); }\n");
+        let b = hash_of("a.rs", "fn f() { g(br\"z\"); }\n");
+        assert_ne!((a.tokens, a.body), (b.tokens, b.body));
+    }
+
+    #[test]
+    fn a_leading_string_in_an_inner_python_block_counts() {
+        let a = hash_of("a.py", "def f(x):\n    if x:\n        g()\n");
+        let b = hash_of("a.py", "def f(x):\n    if x:\n        \"s\"\n        g()\n");
         assert_ne!(a.tokens, b.tokens);
     }
 
