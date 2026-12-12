@@ -3315,7 +3315,7 @@ fn a_lambda_is_linked_to_the_calls_that_take_or_call_it() {
     );
     assert_eq!(
         common::fn_section(&block, "tally", "Calls")[2],
-        "`bump(n)` L8 → the lambda `bump`, drawn in this chart"
+        "`bump(n)` L8 → the lambda `bump` nested in this function"
     );
 }
 
@@ -3346,6 +3346,57 @@ fn a_lambda_bound_to_a_declared_type_is_not_linked_but_an_auto_one_is() {
     );
     assert_eq!(
         common::fn_section(&page, "keep", "Calls")[0],
-        "`pick(n)` L9 → the lambda `pick`, drawn in this chart"
+        "`pick(n)` L9 → the lambda `pick` nested in this function"
+    );
+}
+
+#[test]
+fn a_c_outline_tells_an_else_if_from_a_separate_if() {
+    let src = "void f(int x) {\n    if (x > 1) one();\n    else if (x > 2) two();\n    if (x > 3) three();\n}\n";
+    let (_d, vault) = common::built(&[("a.c", src)]);
+    let out = common::outline(&common::map_page(&vault, "map/a_c"), "f");
+    let tops: Vec<&str> = out
+        .iter()
+        .filter(|l| l.starts_with("- "))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        tops,
+        ["- `x > 1`", "- else if `x > 2`", "- `x > 3`"],
+        "{out:#?}"
+    );
+}
+
+#[test]
+fn a_c_case_that_falls_says_where_it_goes() {
+    let src = "void two(void) {}\nvoid three(void) {}\nvoid f(int x) {\n    switch (x) {\n    case 3: two();\n    case 4: three(); break;\n    }\n}\n";
+    let (_d, vault) = common::built(&[("a.c", src)]);
+    assert_eq!(
+        common::outline(&common::map_page(&vault, "map/a_c"), "f"),
+        [
+            "- `switch (x)`",
+            "  - `case 3:`",
+            "    - call `two()` → [[map/a_c#two|two]]",
+            "    - falls through to `case 4:`",
+            "  - `case 4:`",
+            "    - call `three()` → [[map/a_c#three|three]]",
+            "    - exit `break;`",
+        ]
+    );
+}
+
+#[test]
+fn a_c_do_while_lists_its_body_first_and_a_do_while_0_runs_once() {
+    let src = "void step(void) {}\nint more(void) { return 0; }\nvoid f(void) {\n    do { step(); } while (more());\n    do { step(); } while (0);\n}\n";
+    let (_d, vault) = common::built(&[("a.c", src)]);
+    assert_eq!(
+        common::outline(&common::map_page(&vault, "map/a_c"), "f"),
+        [
+            "- loop, body first: `while (more())`",
+            "  - call `step()` → [[map/a_c#step|step]]",
+            "  - call `more()` → [[map/a_c#more|more]]",
+            "- run once: `while (0)`",
+            "  - call `step()` → [[map/a_c#step|step]]",
+        ]
     );
 }

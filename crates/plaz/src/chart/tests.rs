@@ -1,11 +1,11 @@
 use super::*;
 use crate::flow::testutil::{arm, branch, call, exit, flow_of, looping};
-use crate::model::NotDrawn;
+use crate::model::{FnId, NotDrawn};
 use wiki_code::model::CallVia;
 
 /// The node and edge lines of the chart of `steps`.
 fn drawn(steps: Vec<Step>) -> Vec<String> {
-    chart("f", "a.c", &flow_of(steps), &|_| String::new())
+    chart("f", "a.c", &flow_of(steps))
         .lines()
         .filter(|l| l.starts_with("    n"))
         .map(|l| l.trim().to_string())
@@ -272,14 +272,6 @@ fn calls_and_closures_in_a_post_are_counted() {
     );
 }
 
-#[test]
-fn relative_page_ids_climb_only_past_the_shared_directories() {
-    assert_eq!(relative("map/src/x/a_rs", "map/src/b_rs"), "../b_rs");
-    assert_eq!(relative("map/src/a_rs", "map/src/a_rs"), "a_rs");
-    assert_eq!(relative("map/a_rs", "map/src/x/b_rs"), "src/x/b_rs");
-    assert_eq!(relative("map/x/a_rs", "map/y/x"), "../y/x");
-}
-
 /// A call `text` at `bytes`, reaching `target` through `via`.
 fn at(text: &str, bytes: std::ops::Range<usize>, target: Target, via: CallVia) -> Step {
     let Step::Call(mut c) = call(text) else {
@@ -378,4 +370,48 @@ fn a_run_longer_than_eight_calls_is_split() {
         "n1[/\"s0()<br/>s1()<br/>s2()<br/>s3()<br/>s4()<br/>s5()<br/>s6()<br/>s7()\"/]"
     );
     assert_eq!(lines[3], "n2[/\"s8()<br/>s9()\"/]");
+}
+
+#[test]
+fn readable_is_the_node_cap_and_the_character_limit() {
+    assert!(readable(MAX_NODES, 50_000));
+    assert!(!readable(MAX_NODES + 1, 10));
+    assert!(!readable(5, 50_001));
+}
+
+#[test]
+fn a_chart_over_the_cap_is_one_line() {
+    // start + k exits (an exit leaves no open end, so no `end` node): k + 1 nodes
+    let exits = |k: usize| flow_of((0..k).map(|_| exit(ExitKind::Return)).collect());
+    let at_cap = chart("f", "a.rs", &exits(MAX_NODES - 1));
+    assert!(at_cap.starts_with("```mermaid\n"));
+    let over = chart("f", "a.rs", &exits(MAX_NODES));
+    assert_eq!(
+        over,
+        format!(
+            "chart not drawn: 0 decisions, {} nodes; read the outline\n",
+            MAX_NODES + 1
+        )
+    );
+}
+
+#[test]
+fn a_chart_over_the_cap_counts_its_decisions() {
+    // start + 25 diamonds + end
+    let ifs = (0..25).map(|i| branch(vec![arm(Some(&format!("x == {i}")), vec![], false)], false));
+    assert_eq!(
+        chart("f", "a.rs", &flow_of(ifs.collect())),
+        "chart not drawn: 25 decisions, 27 nodes; read the outline\n"
+    );
+}
+
+#[test]
+fn a_chart_names_its_function() {
+    let text = chart("A::f<T>", "a.rs", &flow_of(vec![]));
+    assert!(
+        text.starts_with("```mermaid\nflowchart TD\n    accTitle: A::f<T>\n"),
+        "{text}"
+    );
+    let text = chart("a\r\nb", "a.rs", &flow_of(vec![]));
+    assert!(text.contains("    accTitle: a  b\n"), "{text}");
 }

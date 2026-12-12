@@ -1,10 +1,11 @@
 //! The render stage: one Markdown page per code file. Source text reaches a
 //! page only through the escaping function of its sink.
 
-use crate::chart::{chart, coverage, relative};
+use crate::chart::{chart, coverage};
 use crate::flow;
-use crate::model::{Bodiless, File, Flow, FnId, Project, Target};
+use crate::model::{Bodiless, File, Flow, FnId, MapCall, Project, Target};
 use crate::names::Names;
+use crate::outline::outline;
 use crate::resolve::Resolved;
 use crate::write::Links;
 use std::collections::BTreeMap;
@@ -41,6 +42,24 @@ pub fn link_text(s: &str) -> String {
             _ => c,
         })
         .collect()
+}
+
+/// `s` as plain Markdown text: every punctuation char Markdown or Obsidian
+/// could read as syntax is backslash-escaped, a line break becomes a space.
+pub fn md_text(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            '\r' | '\n' => out.push(' '),
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#' | '|' | '$' | '%' | '~' | '='
+            | '^' | '!' | '{' | '}' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// `s` as a double-quoted YAML scalar.
@@ -110,16 +129,11 @@ pub fn render(
                 };
                 out.push_str(&locals(flow));
                 out.push_str(&called_from(p, names, &me));
-                let href = |t: &FnId| {
-                    format!(
-                        "{}#{}",
-                        relative(names.page(path), names.page(&t.path)),
-                        names.anchor(t)
-                    )
-                };
+                out.push('\n');
+                out.push_str(&outline(p, names, path, flow));
                 out.push_str(&format!(
-                    "\n{}\n{}\n",
-                    chart(&it.qualified_name(), path, flow, &href),
+                    "{}\n{}\n",
+                    chart(&it.qualified_name(), path, flow),
                     coverage(flow)
                 ));
                 out.push_str(&calls(p, names, flow));
@@ -178,9 +192,10 @@ fn head(path: &str, file: &File, links: &Links) -> String {
         format!("{name} · {dir}")
     };
     let mut out = format!(
-        "---\ntitle: {}\ntags: [\"plaz\"]\nkind: map\nsource: {}\n---\n",
+        "---\ntitle: {}\ntags: [\"plaz\"]\nkind: map\nsource: {}\n---\n# {}\n",
         yaml_str(&title),
-        yaml_str(path)
+        yaml_str(path),
+        md_text(&title)
     );
     out.push_str(&format!("Code: {}\n", links.code(path, 1, file.lines)));
     if file.syntax_errors {
@@ -238,43 +253,48 @@ fn called_from(p: &Project, names: &Names, me: &FnId) -> String {
 
 /// The **Calls** list of `flow`.
 fn calls(p: &Project, names: &Names, flow: &Flow) -> String {
-    let link = |f: &FnId| link(p, names, f);
     let mut calls = Vec::new();
     flow.each_call(&mut |_, c| {
-        let to = match &c.target {
-            _ if c.local.is_some() => c.local.as_ref().map_or(String::new(), |l| {
-                format!(
-                    "the {} {}, drawn in this chart",
-                    l.what,
-                    inline_code(&l.name)
-                )
-            }),
-            Target::Resolved(t) => link(t),
-            Target::OneOf {
-                candidates,
-                outside,
-            } => {
-                let all: Vec<String> = candidates.iter().map(link).collect();
-                let or = if *outside {
-                    ", or outside the project"
-                } else {
-                    ""
-                };
-                format!("one of: {}{or}", all.join(", "))
-            }
-            Target::Outside => "outside the project".to_string(),
-            Target::Hidden => "target not visible".to_string(),
-        };
         calls.push(format!(
-            "- {} L{} → {to}\n",
+            "- {} L{} → {}\n",
             inline_code(&c.text),
-            c.site.line
+            c.site.line,
+            call_target(p, names, c)
         ));
     });
     if calls.is_empty() {
         calls.push("- none found\n".to_string());
     }
     format!("\n**Calls**\n{}", calls.concat())
+}
+
+/// Where the call `c` goes, as a Calls line says it after `→`.
+pub(crate) fn call_target(p: &Project, names: &Names, c: &MapCall) -> String {
+    let link = |f: &FnId| link(p, names, f);
+    if let Some(l) = &c.local {
+        return format!(
+            "the {} {} nested in this function",
+            l.what,
+            inline_code(&l.name)
+        );
+    }
+    match &c.target {
+        Target::Resolved(t) => link(t),
+        Target::OneOf {
+            candidates,
+            outside,
+        } => {
+            let all: Vec<String> = candidates.iter().map(link).collect();
+            let or = if *outside {
+                ", or outside the project"
+            } else {
+                ""
+            };
+            format!("one of: {}{or}", all.join(", "))
+        }
+        Target::Outside => "outside the project".to_string(),
+        Target::Hidden => "target not visible".to_string(),
+    }
 }
 
 /// The line of the declaration `me`'s section: its definitions
@@ -292,6 +312,13 @@ fn defined_at(resolved: &Resolved, names: &Names, me: &FnId) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn md_text_escapes_what_markdown_would_read() {
+        assert_eq!(md_text("__init__.py · pkg"), "\\_\\_init\\_\\_.py · pkg");
+        assert_eq!(md_text("a*b[c]<T>#x|y"), "a\\*b\\[c\\]\\<T\\>\\#x\\|y");
+        assert_eq!(md_text("a\nb"), "a b");
+    }
 
     #[test]
     fn inline_code_fences_past_the_longest_backtick_run() {

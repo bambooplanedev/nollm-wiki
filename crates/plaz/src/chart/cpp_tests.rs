@@ -5,7 +5,7 @@ use crate::flow::testutil::{file, not_drawn};
 fn drawn(src: &str, name: &str) -> Vec<String> {
     let f = file("a.cpp", src);
     let i = f.code.items.iter().position(|it| it.name == name).unwrap();
-    crate::chart::chart(name, "a.cpp", &f.flows[&i], &|_| String::new())
+    crate::chart::chart(name, "a.cpp", &f.flows[&i])
         .lines()
         .filter(|l| l.starts_with("    n"))
         .map(|l| l.trim().to_string())

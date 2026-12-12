@@ -5,9 +5,9 @@
 **plaz**, said plahz (плаз): the loft floor where a bureau draws the airframe's real lines full
 size — the real decisions of each function.
 
-`plaz` draws the real decisions of each function: for every function a Markdown page with a decision flowchart (Mermaid) that holds the literal condition of each `if`, `match` arm and loop, the comments attached to it, the names its body declares, who calls the function, and what each call reaches. It calls no model: the same sources give byte-identical pages.
+`plaz` draws the real decisions of each function: for every function a section with an outline of its decisions (a nested list with every call link) and a decision flowchart (Mermaid) that holds the literal condition of each `if`, `match` arm and loop, the comments attached to it, the names its body declares, who calls the function, and what each call reaches. It calls no model: the same sources give byte-identical pages.
 
-The map is for the person who owns the code: a chart of each function's decisions to read when setting tasks. `plaz setup` tells agents nothing about it: it adds no MCP server, skill, instruction line or hook, and the map's folder is ignored by git.
+The map is for the person who owns the code: an outline and a chart of each function's decisions to read when setting tasks, in Obsidian. A function too large for a readable chart (over 20 nodes) gets the outline and a line saying the chart is not drawn. `plaz setup` tells agents nothing about it: it adds no MCP server, skill, instruction line or hook, and the map's folder is ignored by git.
 
 It is a module of the [nollm-wiki project](../../README.md), beside [`wiki`](../wiki/README.md). It depends on `wiki-code` of this workspace by path and nothing of the project wiki. The link extraction (decision flow and call resolution) lives in `wiki-code`; plaz renders it. Its version is the workspace's.
 

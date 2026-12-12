@@ -10,8 +10,29 @@ Locals: `i`, `n`, `y`
 **Called from**
 - none found
 
+**Outline**
+- `x < 3`
+  - comment: `REQ-417. Small inputs skip the cache. The cache is cold at start.`
+  - call `cb()` → target not visible
+  - exit `return 0`
+- call `g(x)` → outside the project
+- else if `let Some(y) = g(x)`
+  - call `h(y)` → outside the project
+- else
+  - call `k()` → outside the project
+- loop `for i in 0..x`
+  - `i == 2`
+    - exit `break`
+- `match x`
+  - `1 | 2`
+    - call `m()` → outside the project
+  - `n if n > 9`
+    - exit `panic!("big")`
+  - `_`
+
 ```mermaid
 flowchart TD
+    accTitle: f
     n0(["f"])
     n1{"x #lt; 3"}
     n0 --> n1

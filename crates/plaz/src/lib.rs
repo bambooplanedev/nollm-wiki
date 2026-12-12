@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 mod chart;
 mod index;
 pub mod names;
+mod outline;
 pub mod render;
 pub mod setup;
 pub mod write;

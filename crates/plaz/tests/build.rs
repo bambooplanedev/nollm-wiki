@@ -9,6 +9,19 @@ const B: &str = "pub struct Store;\nimpl Store {\n    pub fn get(&self, _k: u8) 
 const LIB: &str = "mod a;\nmod b;\n";
 
 #[test]
+fn the_outline_sits_above_the_chart_and_carries_every_link() {
+    let (_d, vault) = common::built(&[("src/lib.rs", LIB), ("src/a.rs", A), ("src/b.rs", B)]);
+    let run = common::fn_block(&common::map_page(&vault, "map/src/a_rs"), "run");
+    let (outline, chart) = (
+        run.find("**Outline**").unwrap(),
+        run.find("```mermaid").unwrap(),
+    );
+    assert!(outline < chart);
+    assert!(run.contains("- call `s.get(x)` → [[map/src/b_rs#store_get|Store::get]]\n"));
+    assert!(run.contains("- call `t.get(x)` → one of: [[map/src/b_rs#store_get|Store::get]], [[map/src/b_rs#cache_get|Cache::get]], or outside the project\n"));
+}
+
+#[test]
 fn rust_calls_take_the_four_forms() {
     let (_d, vault) = common::built(&[("src/lib.rs", LIB), ("src/a.rs", A), ("src/b.rs", B)]);
     assert_eq!(
@@ -58,7 +71,7 @@ fn a_shell_script_with_no_extension_gets_a_map_page() {
     let (_d, vault) = common::built(&[("scripts/deploy", src), ("scripts/README", readme)]);
     assert_eq!(
         common::map_page(&vault, "map/scripts/deploy"),
-        "---\ntitle: \"deploy · scripts\"\ntags: [\"plaz\"]\nkind: map\nsource: \"scripts/deploy\"\n---\nCode: `scripts/deploy:1-5`\n\nNot covered yet: shell flowcharts.\n"
+        "---\ntitle: \"deploy · scripts\"\ntags: [\"plaz\"]\nkind: map\nsource: \"scripts/deploy\"\n---\n# deploy · scripts\nCode: `scripts/deploy:1-5`\n\nNot covered yet: shell flowcharts.\n"
     );
     // A file with no extension and no shebang gets no page.
     let mut pages: Vec<_> = std::fs::read_dir(vault.join("map/scripts"))
@@ -78,7 +91,7 @@ fn a_closure_calling_an_outer_parameter_is_hidden_even_when_a_project_function_s
         calls,
         [
             "`cb()` L4 → target not visible",
-            "`run()` L6 → the closure `run`, drawn in this chart"
+            "`run()` L6 → the closure `run` nested in this function"
         ]
     );
 }
@@ -128,10 +141,10 @@ fn closures_and_nested_functions_are_linked_to_the_calls_that_take_or_call_them(
         [
             "`v.sort_by_key(fits)` L6 → outside the project",
             "`w.retain(|x| { if *x > 2 { return true; } false })` L7 → outside the project",
-            "`fits(1)` L11 → the closure `fits`, drawn in this chart",
+            "`fits(1)` L11 → the closure `fits` nested in this function",
             // Calling itself: no edge from inside its subgraph to it.
-            "`tidy(n - 1)` L12 → the nested function `tidy`, drawn in this chart",
-            "`tidy(2)` L13 → the nested function `tidy`, drawn in this chart",
+            "`tidy(n - 1)` L12 → the nested function `tidy` nested in this function",
+            "`tidy(2)` L13 → the nested function `tidy` nested in this function",
         ]
     );
     assert!(
@@ -178,7 +191,7 @@ fn a_python_nested_def_is_linked_to_the_calls_that_take_or_call_it() {
         [
             "`filter(keep, rows)` L6 → outside the project",
             "`list(filter(keep, rows))` L6 → outside the project",
-            "`keep(1)` L7 → the nested function `keep`, drawn in this chart",
+            "`keep(1)` L7 → the nested function `keep` nested in this function",
         ]
     );
 }
@@ -915,9 +928,9 @@ fn an_item_declared_in_a_body_hides_the_files_item_of_that_name() {
     assert_eq!(
         calls_of(&files, "f"),
         [
-            "`helper()` L9 → the nested function `helper`, drawn in this chart",
+            "`helper()` L9 → the nested function `helper` nested in this function",
             "`S::new()` L10 → one of: [[map/src/a_rs#s_new|S::new]], or outside the project",
-            "`helper()` L12 → the nested function `helper`, drawn in this chart",
+            "`helper()` L12 → the nested function `helper` nested in this function",
         ]
     );
     assert_eq!(
@@ -1200,7 +1213,7 @@ fn a_project_function_beside_an_outside_alias_of_the_same_name_stays_in_the_proj
 const F_SRC: &str = "fn f(x: u8, cb: impl Fn()) -> u8 {\n    // REQ-417. Small inputs skip the cache.\n    // The cache is cold at start.\n    if x < 3 {\n        cb();\n        return 0;\n    } else if let Some(y) = g(x) {\n        h(y)?;\n    } else {\n        k();\n    }\n    for i in 0..x {\n        if i == 2 { break; }\n    }\n    match x {\n        1 | 2 => m(),\n        n if n > 9 => panic!(\"big\"),\n        _ => {}\n    }\n    x\n}\n";
 const LOOPS: &str = "fn g(xs: &[u8]) {\n    'outer: for x in xs {\n        for y in xs {\n            if y > x {\n                continue 'outer;\n            }\n            if y == x {\n                break 'outer;\n            }\n            if *y == 0 {\n                continue;\n            }\n            if *y == 9 {\n                return;\n            }\n            w();\n        }\n    }\n    z();\n}\n";
 const LET_ELSE: &str = "fn f(xs: &[u8]) {\n    for x in xs {\n        // skip empties\n        let Some(v) = get(x) else {\n            continue;\n        };\n        use_it(v);\n    }\n}\n";
-const HOSTILE: &str = "struct W<T>(T);\nimpl<T: std::fmt::Display> std::fmt::Display for W<T> {\n    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { if \"a|b\" != \"<x>\" { g(\"]] {} `y` #z\"); Ok(()) } else { Ok(()) } }\n}\n";
+const HOSTILE: &str = "struct W<T>(T);\nimpl<T: std::fmt::Display> std::fmt::Display for W<T> {\n    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { if \"a|b\" != \"<x>\" { g(\"]] {} `y` #z\"); Ok(()) } else { Ok(()) } }\n}\nfn r#try() { g(1); }\n";
 
 #[test]
 fn mermaid_labels_escape_every_hostile_char() {
@@ -1293,30 +1306,37 @@ fn hostile_owner_names_keep_slug_anchors() {
     );
 }
 
+/// `plaz::chart::MAX_NODES` is crate-private: the measured number, copied.
+const MAX_NODES_FIXTURE: usize = 20;
+
 #[test]
-fn huge_charts_are_whole_and_point_to_the_calls_list() {
-    // 600 edges: over what mermaid.js draws, under the character limit.
-    // Calls of a project function: each a node of its own.
-    let body = (0..600).fold(String::new(), |s, i| s + &format!("    g({i});\n"));
-    let src = |body| format!("fn f() {{\n{body}}}\nfn g(_: u32) {{}}\n");
-    let (_d, vault) = common::built(&[("src/a.rs", &src(body))]);
-    let page = common::map_page(&vault, "map/src/a_rs");
-    let chart = page.split("```mermaid\n").nth(1).unwrap();
-    assert!(chart.split_once("\n```\n").unwrap().0.contains("g(599)"));
-    assert!(page.contains("\n```\n\nThis chart exceeds the 500-edge limit of Mermaid.js renderers other than Obsidian's; the Calls list below is the complete view.\n"));
-    // over 50,000 characters no renderer draws it: no block, only the notice
-    let body = (0..3000).fold(String::new(), |s, i| s + &format!("    g({i});\n"));
-    let (_d, vault) = common::built(&[("src/a.rs", &src(body))]);
-    let page = common::map_page(&vault, "map/src/a_rs");
+fn a_chart_too_large_to_read_is_not_drawn_and_the_outline_and_calls_stay() {
+    // start + k resolved calls (each a node of its own) + end
+    let src = |k: usize| {
+        let body = (0..k).fold(String::new(), |s, i| s + &format!("    g({i});\n"));
+        format!("fn f() {{\n{body}}}\nfn g(_: u32) {{}}\n")
+    };
+    let (_d, vault) = common::built(&[("src/a.rs", &src(MAX_NODES_FIXTURE - 2))]);
     assert!(
-        !common::fn_block(&page, "f").contains("```mermaid"),
-        "{page}"
+        common::fn_block(&common::map_page(&vault, "map/src/a_rs"), "f").contains("```mermaid")
     );
-    assert!(page.contains("\nThis chart exceeds Mermaid's 50,000-character limit and is not drawn; the Calls list below is the complete view.\n"));
-    assert!(page.contains("g(2999)"), "the Calls list stays");
-    let (_d, vault) = common::built(&[("src/a.rs", F_SRC)]);
+    let (_d, vault) = common::built(&[("src/a.rs", &src(MAX_NODES_FIXTURE - 1))]);
     let page = common::map_page(&vault, "map/src/a_rs");
-    assert!(page.contains("```mermaid") && !page.contains("This chart exceeds"));
+    let f = common::fn_block(&page, "f");
+    assert!(!f.contains("```mermaid"));
+    assert!(f.contains(&format!(
+        "\nchart not drawn: 0 decisions, {} nodes; read the outline\n",
+        MAX_NODES_FIXTURE + 1
+    )));
+    assert!(
+        f.contains("- call `g(0)` → [[map/src/a_rs#g|g]]\n"),
+        "the outline keeps the links"
+    );
+    assert_eq!(
+        common::fn_section(&page, "f", "Calls").len(),
+        MAX_NODES_FIXTURE - 1
+    );
+    assert!(!page.contains("This chart exceeds"));
 }
 
 #[test]
@@ -1336,7 +1356,7 @@ fn a_language_without_hooks_still_has_a_page() {
 }
 
 #[test]
-fn a_click_from_a_nested_page_points_at_the_right_page() {
+fn a_nested_page_has_no_chart_clicks_and_links_by_wikilink() {
     let files = [
         ("src/lib.rs", "mod b;\nmod x;\n"),
         ("src/x.rs", "mod a;\n"),
@@ -1348,18 +1368,12 @@ fn a_click_from_a_nested_page_points_at_the_right_page() {
     ];
     let (_d, vault) = common::built(&files);
     let page = common::map_page(&vault, "map/src/x/a_rs");
-    let clicks: Vec<&str> = page
-        .lines()
-        .filter(|l| l.trim_start().starts_with("click "))
-        .collect();
-    assert_eq!(
-        clicks,
-        [
-            "    click n1 href \"../b_rs#helper\"",
-            "    click n2 href \"../b_rs#other\""
-        ],
+    assert!(
+        !page.lines().any(|l| l.trim_start().starts_with("click ")),
         "{page}"
     );
+    assert!(page.contains("[[map/src/b_rs#helper|helper]]"), "{page}");
+    assert!(page.contains("[[map/src/b_rs#other|other]]"), "{page}");
 }
 
 #[test]
@@ -1417,7 +1431,7 @@ fn every_chart_parses_with_mermaid_cli() {
         }
     }
     // The fixture's functions, one chart each (a nested `inner` is drawn inside `f`).
-    assert_eq!(n, 12, "a function vanished from the map, or one was added");
+    assert_eq!(n, 13, "a function vanished from the map, or one was added");
 }
 
 #[test]
@@ -2127,7 +2141,7 @@ fn python_calls_to_parameters_are_hidden_and_to_nested_defs_local() {
     );
     assert_eq!(
         common::fn_section(&page, "outer", "Calls"),
-        ["`inner(x)` L7 → the nested function `inner`, drawn in this chart"]
+        ["`inner(x)` L7 → the nested function `inner` nested in this function"]
     );
 }
 
@@ -3382,14 +3396,16 @@ fn index_tree() -> [(&'static str, &'static str); 3] {
     ]
 }
 
-const INTRO: &str = "Every charted function, from the top down, following only the calls the map reads as certain (a single link in a page's **Calls**); a call that may be one of several functions is not followed. Each function is expanded once, at the shallowest depth the first section reaches it, or else where a later section first reaches it; its last line, \"also calls\", lists the functions it calls that are not expanded under it. A function listed as not called may still be called through a value, a trait or virtual call, a macro, an attribute, or from outside the project.";
+const INDENT_CAP_FIXTURE: usize = 9;
+
+const INTRO: &str = "Every charted function, from the top down, following only the calls the map reads as certain (a single link in a page's **Calls**); a call that may be one of several functions is not followed. Each function is expanded once, at the shallowest depth the first section reaches it, or else where a later section first reaches it; its last line, \"also calls\", lists the functions it calls that are not expanded under it. A function listed as not called may still be called through a value, a trait or virtual call, a macro, an attribute, or from outside the project. Past level 9 a line is not indented further and starts with its level, ↳N.";
 
 #[test]
 fn the_index_lists_every_charted_function_from_the_top_down() {
     let (_d, vault) = common::built(&index_tree());
     assert_eq!(
         common::map_page(&vault, "map/index"),
-        format!("---\ntitle: \"Index\"\ntags: [\"plaz\"]\nkind: map\n---\n{INTRO}\n\n## Directories\n- [[map/index/src|src]] · 15 functions listed\n")
+        format!("---\ntitle: \"Index\"\ntags: [\"plaz\"]\nkind: map\n---\n# Index\n{INTRO}\n\n## Directories\n- [[map/index/src|src]] · 15 functions listed\n")
     );
     let m = |a: &str, t: &str| format!("[[map/src/main_rs#{a}|{t}]]");
     let x = |a: &str, t: &str| format!("[[map/src/aux_rs#{a}|{t}]]");
@@ -3399,6 +3415,7 @@ fn the_index_lists_every_charted_function_from_the_top_down() {
         "tags: [\"plaz\"]".into(),
         "kind: map".into(),
         "---".into(),
+        "# Index · src".into(),
         "The trees that start in a file under `src/`, from the [[map/index|index]]. A tree follows certain calls into other directories; a function of `src/` first reached from another directory is listed on that directory's page. ".to_string() + INTRO,
         String::new(),
         "## Not called by any charted function".into(),
@@ -3538,7 +3555,7 @@ fn the_index_takes_its_page_ids_before_any_source_file() {
     let (_d, vault) = common::built(&[("index", script), ("src/a.rs", "fn f() {}\n")]);
     let index = common::map_page(&vault, "map/index");
     assert!(
-        index.contains("\nkind: map\n---\nEvery charted function"),
+        index.contains("\nkind: map\n---\n# Index\nEvery charted function"),
         "{index}"
     );
     assert!(
@@ -3636,7 +3653,7 @@ fn a_let_mut_closure_is_not_linked() {
     );
     assert_eq!(
         call_line(&page, "keep", "pick(n)"),
-        "`pick(n)` L9 → the closure `pick`, drawn in this chart"
+        "`pick(n)` L9 → the closure `pick` nested in this function"
     );
 }
 
@@ -3647,7 +3664,7 @@ fn a_let_mut_closure_with_no_declared_type_is_linked() {
     let (_d, vault) = common::built(&[("src/a.rs", src)]);
     assert_eq!(
         call_line(&common::map_page(&vault, "map/src/a_rs"), "count", "add(n)"),
-        "`add(n)` L4 → the closure `add`, drawn in this chart"
+        "`add(n)` L4 → the closure `add` nested in this function"
     );
 }
 
@@ -3673,7 +3690,7 @@ fn a_python_nested_def_and_an_import_of_one_name_are_two_bindings() {
     );
     assert_eq!(
         call_line(&page, "plain", "pager(doc)"),
-        "`pager(doc)` L16 → the nested function `pager`, drawn in this chart"
+        "`pager(doc)` L16 → the nested function `pager` nested in this function"
     );
 }
 
@@ -3697,4 +3714,86 @@ fn a_c_call_that_never_returns_is_a_node_of_its_own() {
         "{e:#?}"
     );
     assert!(e.contains(&"exit(1) --> exit(1)".to_string()), "{e:#?}");
+}
+
+#[test]
+fn every_page_starts_with_its_title_as_a_heading() {
+    let (_d, vault) = common::built(&[
+        ("pkg/__init__.py", "def f():\n    pass\n"),
+        ("src/a.rs", "fn f() {}\n"),
+    ]);
+    let page = common::map_page(&vault, "map/pkg/__init___py");
+    assert!(
+        page.contains("\n---\n# \\_\\_init\\_\\_.py · pkg\n"),
+        "{page}"
+    );
+    assert!(common::map_page(&vault, "map/index").contains("\n---\n# Index\n"));
+    assert!(common::map_page(&vault, "map/index/src").contains("\n---\n# Index · src\n"));
+}
+
+#[test]
+fn index_lines_past_the_cap_keep_their_level_and_order() {
+    // a certain chain s0 -> s1 -> … -> s15 in src/a.rs, s0 called by nothing;
+    // s15 also calls s14, which is expanded above it
+    let src = (0..16)
+        .map(|i| match i {
+            15 => "pub fn s15() { s14(); }\n".to_string(),
+            _ => format!("pub fn s{i}() {{ s{}(); }}\n", i + 1),
+        })
+        .collect::<String>();
+    let (_d, vault) = common::built(&[("src/a.rs", &src)]);
+    let lines = common::index_section(
+        &vault,
+        "map/index/src",
+        "Not called by any charted function",
+    );
+    let cap = INDENT_CAP_FIXTURE;
+    let mark = |d: usize| {
+        if d > cap {
+            format!("↳{d} ")
+        } else {
+            String::new()
+        }
+    };
+    for (d, l) in lines.iter().skip(1).take(16).enumerate() {
+        let pad = "  ".repeat(d.min(cap));
+        assert_eq!(*l, format!("{pad}- {}[[map/src/a_rs#s{d}|s{d}]]", mark(d)));
+    }
+    let also = format!(
+        "{}- {}also calls: [[map/src/a_rs#s14|s14]]",
+        "  ".repeat(cap),
+        mark(16)
+    );
+    assert_eq!(lines[17], also);
+}
+
+#[test]
+fn a_python_outline_tells_elif_and_except_from_a_separate_if() {
+    let src = "def f(a, b, c):\n    if a:\n        x()\n    elif b:\n        y()\n    if c:\n        z()\n    try:\n        x()\n    except ValueError:\n        y()\n";
+    let (_d, vault) = common::built(&[("app/m.py", src)]);
+    let out = common::outline(&common::map_page(&vault, "map/app/m_py"), "f");
+    let tops: Vec<&str> = out
+        .iter()
+        .filter(|l| l.starts_with("- "))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        tops,
+        [
+            "- `a`",
+            "- else if `b`",
+            "- `c`",
+            "- `try`",
+            "- else if `except ValueError`"
+        ],
+        "{out:#?}"
+    );
+}
+
+#[test]
+fn a_python_endless_loop_else_is_never_run() {
+    let src = "def f():\n    while True:\n        x()\n    else:\n        y()\n";
+    let (_d, vault) = common::built(&[("app/m.py", src)]);
+    let out = common::outline(&common::map_page(&vault, "map/app/m_py"), "f");
+    assert!(out.contains(&"- else, never run".to_string()), "{out:#?}");
 }
