@@ -3,6 +3,7 @@
 pub mod diff;
 pub mod facts;
 mod git;
+pub mod hook;
 mod page;
 
 use crate::resolve::{resolve, Resolved};

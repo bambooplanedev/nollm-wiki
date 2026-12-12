@@ -1,5 +1,6 @@
 mod common;
 
+use plaz::changes::hook::{hook_line, MARK};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -120,12 +121,18 @@ fn setup_without_scope_is_a_usage_error() {
 fn remove_takes_only_the_maps_pages() {
     let d = project();
     let o = plaz(d.path(), &["--scope", "repo"]);
+    // the map's pages and the change pages, each line's first count
     let written: usize = stdout(&o)
-        .split_whitespace()
-        .nth(1)
-        .unwrap()
-        .parse()
-        .unwrap();
+        .lines()
+        .take(2)
+        .map(|l| {
+            l.split_whitespace()
+                .nth(1)
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()
+        })
+        .sum();
     let out = d.path().join(".nollm-wiki");
     let foreign = [
         ("map/note.md", "hand-written\n"),
@@ -150,7 +157,7 @@ fn remove_takes_only_the_maps_pages() {
     assert!(!out.join("map/index.md").exists());
     // `write` counts a foreign file as left alone only where it would
     // overwrite one; with no pages to write it skips them silently.
-    assert_eq!(stdout(&o), format!("map: {} removed\n", written + 1));
+    assert_eq!(stdout(&o), format!("map: {written} removed\n"));
     assert!(!out.join("map/changes").exists());
     for (path, text) in foreign {
         assert_eq!(read(out.join(path)), text);
@@ -174,4 +181,249 @@ fn remove_with_nothing_built_is_fine() {
     assert_eq!(o.status.code(), Some(0));
     assert_eq!(stdout(&o), "map: 0 removed\n");
     assert!(!d.path().join(".nollm-wiki").exists());
+}
+
+fn bin() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_plaz"))
+}
+
+/// `project()` as a git repository on `main` with one commit.
+fn committed() -> tempfile::TempDir {
+    let d = project();
+    common::git(d.path(), &["init", "-q", "-b", "main"]);
+    common::commit(d.path(), "one");
+    d
+}
+
+fn hook_file(d: &Path) -> std::path::PathBuf {
+    d.join(".git/hooks/reference-transaction")
+}
+
+fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn the_hook_line_quotes_the_binary() {
+    assert_eq!(
+        hook_line(Path::new("/a b/it's/plaz")),
+        "[ \"$1\" = committed ] && [ -x '/a b/it'\\''s/plaz' ] && '/a b/it'\\''s/plaz' hook </dev/null >/dev/null 2>&1 & # plaz: map/changes"
+    );
+    assert!(hook_line(bin()).ends_with(MARK));
+}
+
+#[test]
+fn the_hook_line_runs_plaz_only_on_committed_and_keeps_the_users_lines() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("a b/it's");
+    std::fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join("plaz");
+    let ran = d.path().join("ran");
+    std::fs::write(
+        &exe,
+        format!("#!/bin/sh\necho \"$1\" > '{}'\n", ran.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let script = d.path().join("hook");
+    let sh = |text: String, state: &str| {
+        std::fs::write(&script, text).unwrap();
+        Command::new("sh").arg(&script).arg(state).output().unwrap()
+    };
+
+    // the user's lines after it run and give the status
+    let o = sh(
+        format!("{}\necho after\nfalse\n", hook_line(&exe)),
+        "prepared",
+    );
+    assert_eq!((stdout(&o).as_str(), o.status.code()), ("after\n", Some(1)));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!ran.exists(), "plaz ran on `prepared`");
+
+    let o = sh(format!("{}\nexit 0\n", hook_line(&exe)), "committed");
+    assert_eq!(
+        (o.stdout.len(), o.stderr.len(), o.status.code()),
+        (0, 0, Some(0))
+    );
+    let start = std::time::Instant::now();
+    while !ran.exists() {
+        assert!(start.elapsed().as_secs() < 10, "plaz never ran");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // read the `hook` argument once the writer is done
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(read(&ran), "hook\n");
+
+    // the binary gone: nothing, status 0
+    let gone = sh(
+        format!("{}\n", hook_line(&d.path().join("none/plaz"))),
+        "committed",
+    );
+    assert_eq!(
+        (gone.stdout.len(), gone.stderr.len(), gone.status.code()),
+        (0, 0, Some(0))
+    );
+}
+
+#[test]
+fn setup_installs_the_hook_and_writes_the_change_pages() {
+    let d = committed();
+    let o = plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(o.status.code(), Some(0), "{o:?}");
+    let file = hook_file(d.path());
+    assert_eq!(read(&file), format!("#!/bin/sh\n{}\n", hook_line(bin())));
+    assert_eq!(mode(&file), 0o755);
+    let out = stdout(&o);
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines[0].starts_with("map: "), "{out}");
+    assert_eq!(lines[1], "changes: 2 written, 0 unchanged", "{out}");
+    let canonical = std::fs::canonicalize(&file).unwrap();
+    assert!(
+        lines.contains(&format!("hook: {}", file.display()).as_str())
+            || lines.contains(&format!("hook: {}", canonical.display()).as_str()),
+        "{out}"
+    );
+    let page = read(d.path().join(".nollm-wiki/map/changes/last-commit.md"));
+    let head = common::git(d.path(), &["rev-parse", "--short=7", "HEAD"]);
+    assert_eq!(
+        common::state(&page),
+        format!("Root commit {head}: nothing to compare.")
+    );
+
+    // a second setup leaves the file as it is
+    let o = plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(read(&file), format!("#!/bin/sh\n{}\n", hook_line(bin())));
+    assert!(stdout(&o).contains("\nchanges: 0 written, 2 unchanged\n"));
+}
+
+#[test]
+fn an_existing_hook_gets_the_line_after_its_shebang_and_its_bytes_back() {
+    let d = committed();
+    let file = hook_file(d.path());
+    let old = "#!/bin/bash\necho hi\nexit 0";
+    std::fs::write(&file, old).unwrap();
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    plaz(d.path(), &["--scope", "local"]);
+    let with = format!("#!/bin/bash\n{}\necho hi\nexit 0", hook_line(bin()));
+    assert_eq!(read(&file), with);
+    assert_eq!(mode(&file), 0o700);
+    plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(read(&file), with);
+
+    // an old line of another binary is replaced where it stands
+    let other = hook_line(Path::new("/old/plaz"));
+    std::fs::write(&file, format!("#!/bin/bash\necho hi\n{other}\nexit 0")).unwrap();
+    plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(
+        read(&file),
+        format!("#!/bin/bash\necho hi\n{}\nexit 0", hook_line(bin()))
+    );
+
+    let o = plaz(d.path(), &["--remove"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(stdout(&o).contains("hook: "), "{}", stdout(&o));
+    assert_eq!(read(&file), "#!/bin/bash\necho hi\nexit 0");
+
+    // no shebang: the line goes first
+    std::fs::write(&file, "echo hi\n").unwrap();
+    plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(read(&file), format!("{}\necho hi\n", hook_line(bin())));
+    // a file whose mode lacks u+x gains it
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+    plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(mode(&file), 0o744);
+}
+
+#[test]
+fn hooks_path_is_never_written() {
+    let d = committed();
+    common::git(d.path(), &["config", "core.hooksPath", ".githooks"]);
+    std::fs::create_dir(d.path().join(".githooks")).unwrap();
+    let o = plaz(d.path(), &["--scope", "local"]);
+    assert_eq!(o.status.code(), Some(0));
+    let dir = d.path().join(".githooks");
+    assert!(
+        stdout(&o).contains(&format!(
+            "hook: core.hooksPath is set; add this line to {}/reference-transaction:\n{}\n",
+            dir.display(),
+            hook_line(bin())
+        )),
+        "{}",
+        stdout(&o)
+    );
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    assert!(!hook_file(d.path()).exists());
+    // removal names the line only when the file holds it
+    let o = plaz(d.path(), &["--remove"]);
+    assert!(!stdout(&o).contains("hook"), "{}", stdout(&o));
+    std::fs::write(
+        dir.join("reference-transaction"),
+        format!("#!/bin/sh\n{}\n", hook_line(bin())),
+    )
+    .unwrap();
+    let o = plaz(d.path(), &["--remove"]);
+    assert!(
+        stdout(&o).contains(&format!(
+            "hook: core.hooksPath is set; remove this line from {}/reference-transaction:\n{}\n",
+            dir.display(),
+            hook_line(bin())
+        )),
+        "{}",
+        stdout(&o)
+    );
+}
+
+#[test]
+fn no_hook_installs_nothing_and_removes_an_old_line() {
+    let d = committed();
+    let o = plaz(d.path(), &["--scope", "local", "--no-hook"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(!hook_file(d.path()).exists());
+    assert!(!stdout(&o).contains("hook"), "{}", stdout(&o));
+    assert!(d
+        .path()
+        .join(".nollm-wiki/map/changes/last-commit.md")
+        .is_file());
+
+    plaz(d.path(), &["--scope", "local"]);
+    assert!(hook_file(d.path()).exists());
+    let o = plaz(d.path(), &["--scope", "local", "--no-hook"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(
+        !hook_file(d.path()).exists(),
+        "the file held only plaz's line"
+    );
+    assert!(stdout(&o).contains("hook: "), "{}", stdout(&o));
+
+    // --no-hook is accepted, and ignored, with --remove
+    plaz(d.path(), &["--scope", "local"]);
+    let o = plaz(d.path(), &["--remove", "--no-hook"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(!hook_file(d.path()).exists());
+    assert!(!d.path().join(".nollm-wiki/map").exists());
+    // nothing left to remove: one line
+    let o = plaz(d.path(), &["--remove"]);
+    assert_eq!(stdout(&o), "map: 0 removed\n");
+}
+
+#[test]
+fn hook_needs_the_repository_top_and_a_repository() {
+    let d = committed();
+    let o = plaz(&d.path().join("src"), &["--scope", "local"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert!(
+        stdout(&o).contains("hook: source is not the repository top: no hook\n"),
+        "{}",
+        stdout(&o)
+    );
+    assert!(!hook_file(d.path()).exists());
+
+    let d = project();
+    let o = plaz(d.path(), &["--scope", "repo"]);
+    assert!(
+        stdout(&o).contains("not a git repository: no hook\n"),
+        "{}",
+        stdout(&o)
+    );
 }

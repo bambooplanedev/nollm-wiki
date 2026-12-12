@@ -120,3 +120,64 @@ pub fn outline(page: &str, anchor: &str) -> Vec<String> {
         .map(str::to_string)
         .collect()
 }
+
+/// `git args` in `dir` with no user or system config, a fixed identity and
+/// fixed dates, so the same steps give the same SHAs.
+pub fn git_command(dir: &Path, args: &[&str]) -> std::process::Command {
+    let mut c = std::process::Command::new("git");
+    c.args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_DATE", "2000-01-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z");
+    c
+}
+
+/// `git_command` run: its stdout trimmed; panics when git fails.
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    let out = git_command(dir, args).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+/// Commits every file of `dir`; the new HEAD's first 7 hex digits.
+pub fn commit(dir: &Path, msg: &str) -> String {
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "--allow-empty", "-m", msg]);
+    git(dir, &["rev-parse", "--short=7", "HEAD"])
+}
+
+/// The line under a page's title.
+pub fn state(page: &str) -> &str {
+    page.lines()
+        .skip_while(|l| !l.starts_with("# "))
+        .nth(1)
+        .unwrap()
+}
+
+/// Waits up to 60 s for the background hook runs of the repository at
+/// `repo`: its last-commit page names `head` and no plaz run holds the
+/// queue or writer lock. The page.
+pub fn wait_for_hook(repo: &Path, head: &str) -> String {
+    let vault = repo.join(".nollm-wiki");
+    let free = |name: &str| match std::fs::File::open(vault.join(name)) {
+        Ok(f) => f.try_lock().is_ok(),
+        Err(_) => true,
+    };
+    let start = std::time::Instant::now();
+    loop {
+        let page =
+            std::fs::read_to_string(vault.join("map/changes/last-commit.md")).unwrap_or_default();
+        let named = page.contains("\n# ") && state(&page).contains(head);
+        if named && free(".plaz-queue.lock") && free(".plaz-writer.lock") {
+            return page;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(60),
+            "the page never named {head}:\n{page}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}

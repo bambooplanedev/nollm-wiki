@@ -913,3 +913,28 @@ fn a_function_with_another_change_stays_listed() {
     };
     assert_eq!((n.calls, n.functions.len()), (2, 2));
 }
+
+#[test]
+fn git_unsets_only_the_repository_local_variables() {
+    let c = super::git::command(std::path::Path::new("."), &["status"]);
+    let removed: Vec<String> = c
+        .get_envs()
+        .filter(|(_, v)| v.is_none())
+        .map(|(k, _)| k.to_string_lossy().into_owned())
+        .collect();
+    for k in [
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+    ] {
+        assert!(removed.iter().any(|r| r == k), "{k} kept: {removed:?}");
+    }
+    for k in [
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_AUTHOR_DATE",
+    ] {
+        assert!(!removed.iter().any(|r| r == k), "{k} removed");
+    }
+}

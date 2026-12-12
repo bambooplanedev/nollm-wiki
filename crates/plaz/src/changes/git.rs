@@ -4,19 +4,37 @@ use crate::Error;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-/// `git args` in `top`, every inherited `GIT_*` variable removed.
-fn command(top: &Path, args: &[&str]) -> Command {
+/// The variables that point git at one repository (`git rev-parse
+/// --local-env-vars`), as a hook inherits them; asked once.
+fn local_vars() -> &'static [String] {
+    static VARS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    VARS.get_or_init(|| {
+        let out = Command::new("git")
+            .args(["rev-parse", "--local-env-vars"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        out.map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
+    })
+}
+
+/// `git args` in `top`, the repository-local variables unset.
+pub(super) fn command(top: &Path, args: &[&str]) -> Command {
     let mut c = Command::new("git");
     c.args(args).current_dir(top).stdin(Stdio::null());
-    for (k, _) in std::env::vars_os() {
-        if k.to_string_lossy().starts_with("GIT_") {
-            c.env_remove(k);
-        }
+    for k in local_vars() {
+        c.env_remove(k);
     }
     c
 }
 
-/// Runs git in `top` with every inherited `GIT_*` variable removed: its
+/// Runs git in `top`, the repository-local variables unset: its
 /// stdout trimmed, `None` when it fails or there is no git.
 pub(crate) fn git(top: &Path, args: &[&str]) -> Option<String> {
     let out = command(top, args).stderr(Stdio::null()).output().ok()?;

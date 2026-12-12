@@ -1,25 +1,10 @@
 mod common;
 
+use common::{commit, git, state};
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
-
-/// `git args` in `dir` with no user or system config, a fixed identity and
-/// fixed dates, so the same steps give the same SHAs.
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_AUTHOR_DATE", "2000-01-01T00:00:00Z")
-        .env("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
-}
 
 /// A temp dir holding `repo/` (a git repository on `branch` with `files`,
 /// not committed) and room for `vault/`.
@@ -36,13 +21,6 @@ fn repo(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
     repo_on("main", files)
 }
 
-/// Commits every file of `dir`; the new HEAD's first 7 hex digits.
-fn commit(dir: &Path, msg: &str) -> String {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", msg]);
-    git(dir, &["rev-parse", "--short=7", "HEAD"])
-}
-
 fn refresh(repo: &Path, vault: &Path) -> plaz::Written {
     let lock = plaz::write::lock(vault).unwrap();
     plaz::changes::refresh(repo, vault, &lock).unwrap()
@@ -56,14 +34,6 @@ fn pages(repo: &Path) -> (String, String) {
         common::map_page(&vault, "map/changes/last-commit"),
         common::map_page(&vault, "map/changes/this-branch"),
     )
-}
-
-/// The line under a page's title.
-fn state(page: &str) -> &str {
-    page.lines()
-        .skip_while(|l| !l.starts_with("# "))
-        .nth(1)
-        .unwrap()
 }
 
 const PLACE_1: &str =
@@ -389,4 +359,151 @@ fn a_commit_that_cannot_be_read_is_one_line_and_the_other_page_builds() {
         branch.contains("### `src/b.rs` — `k`\n- + function\n"),
         "{branch}"
     );
+}
+
+/// `plaz args` in `dir`, with no user or system git config.
+fn plaz_in(dir: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_plaz"))
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap()
+}
+
+/// A repository with one commit and `plaz setup` run in it (`args` added).
+fn set_up(args: &[&str]) -> (TempDir, PathBuf) {
+    let (d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    let mut all = vec!["setup", "--scope", "local"];
+    all.extend(args);
+    let o = plaz_in(&repo, &all);
+    assert_eq!(o.status.code(), Some(0), "{o:?}");
+    (d, repo)
+}
+
+#[test]
+fn a_commit_with_the_hook_returns_at_once_and_silently() {
+    let (_d, repo) = set_up(&[]);
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    git(&repo, &["add", "-A"]);
+    let start = std::time::Instant::now();
+    let with = common::git_command(&repo, &["commit", "-m", "two"])
+        .output()
+        .unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    assert!(with.status.success());
+    let head = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+    let page = common::wait_for_hook(&repo, &head);
+    assert!(page.contains("qty > limit"), "{page}");
+
+    // the same commit without the hook prints the same
+    std::fs::remove_file(repo.join(".git/hooks/reference-transaction")).unwrap();
+    git(&repo, &["reset", "-q", "--soft", "HEAD^"]);
+    let without = common::git_command(&repo, &["commit", "-m", "two"])
+        .output()
+        .unwrap();
+    assert_eq!((with.stdout, with.stderr), (without.stdout, without.stderr));
+}
+
+#[test]
+fn a_user_hook_ending_in_exit_0_still_refreshes_the_pages() {
+    let (_d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    let file = repo.join(".git/hooks/reference-transaction");
+    std::fs::write(&file, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    assert_eq!(
+        plaz_in(&repo, &["setup", "--scope", "local"]).status.code(),
+        Some(0)
+    );
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    let head = commit(&repo, "two");
+    common::wait_for_hook(&repo, &head);
+}
+
+#[test]
+fn amend_rebase_reset_and_checkout_refresh_the_pages() {
+    let (_d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    let root = commit(&repo, "one");
+    git(&repo, &["checkout", "-q", "-b", "feat"]);
+    common::write_files(&repo, &[("src/b.rs", "pub fn k() {}\n")]);
+    commit(&repo, "feat");
+    git(&repo, &["checkout", "-q", "main"]);
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    commit(&repo, "two");
+    assert_eq!(
+        plaz_in(&repo, &["setup", "--scope", "local"]).status.code(),
+        Some(0)
+    );
+    let short = |r: &str| git(&repo, &["rev-parse", "--short=7", r]);
+
+    git(&repo, &["commit", "-q", "--amend", "-m", "two, amended"]);
+    common::wait_for_hook(&repo, &short("HEAD"));
+    git(&repo, &["checkout", "-q", "feat"]);
+    common::wait_for_hook(&repo, &short("HEAD"));
+    git(&repo, &["rebase", "-q", "main"]);
+    let page = common::wait_for_hook(&repo, &short("HEAD"));
+    assert!(state(&page).starts_with(&format!("## Changes since {}", short("main"))));
+    git(&repo, &["reset", "-q", "--hard", &root]);
+    common::wait_for_hook(&repo, &root);
+}
+
+#[test]
+fn the_hook_works_with_the_variables_git_sets() {
+    let (_d, repo) = set_up(&["--no-hook"]);
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    let head = commit(&repo, "two");
+    // from a differently spelled path to the same top
+    let link = repo.parent().unwrap().join("link");
+    std::os::unix::fs::symlink(&repo, &link).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_plaz"))
+        .arg("hook")
+        .current_dir(&link)
+        .env("GIT_DIR", link.join(".git"))
+        .env("GIT_INDEX_FILE", "/nonexistent/index")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert_eq!(
+        (o.status.code(), o.stdout.len(), o.stderr.len()),
+        (Some(0), 0, 0),
+        "{o:?}"
+    );
+    let page = common::map_page(&repo.join(".nollm-wiki"), "map/changes/last-commit");
+    assert!(state(&page).ends_with(&format!("→ {head}")), "{page}");
+}
+
+#[test]
+fn a_queued_trigger_is_superseded() {
+    let (_d, repo) = set_up(&["--no-hook"]);
+    let before = common::map_page(&repo.join(".nollm-wiki"), "map/changes/last-commit");
+    common::write_files(&repo, &[("src/a.rs", PLACE_2)]);
+    commit(&repo, "two");
+    let queue = std::fs::File::create(repo.join(".nollm-wiki/.plaz-queue.lock")).unwrap();
+    queue.lock().unwrap();
+    let o = plaz_in(&repo, &["hook"]);
+    assert_eq!(
+        (o.status.code(), o.stdout.len(), o.stderr.len()),
+        (Some(0), 0, 0)
+    );
+    let after = common::map_page(&repo.join(".nollm-wiki"), "map/changes/last-commit");
+    assert_eq!(before, after);
+}
+
+#[test]
+fn the_hook_does_nothing_without_a_map() {
+    let (_d, repo) = repo(&[("src/a.rs", PLACE_1)]);
+    commit(&repo, "one");
+    let o = plaz_in(&repo, &["hook"]);
+    assert_eq!(
+        (o.status.code(), o.stdout.len(), o.stderr.len()),
+        (Some(0), 0, 0)
+    );
+    assert!(!repo.join(".nollm-wiki").exists());
+    // and outside any repository
+    let o = plaz_in(repo.parent().unwrap(), &["hook"]);
+    assert_eq!(o.status.code(), Some(0));
 }

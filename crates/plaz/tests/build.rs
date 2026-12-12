@@ -3030,7 +3030,7 @@ fn an_unreadable_directory_under_map_is_skipped_with_a_warning() {
 
 #[test]
 fn the_cli_prints_help_and_version_and_rejects_bad_usage() {
-    let usage = "usage: plaz build [--source DIR] [--vault DIR] | plaz setup [--source DIR] --scope repo|local [--remove]\n";
+    let usage = "usage: plaz build [--source DIR] [--vault DIR] | plaz setup [--source DIR] --scope repo|local [--no-hook] [--remove] | plaz hook\n";
     // Help wording is not pinned. What is: every spelling succeeds quietly, opens with
     // the usage line (the same line bad usage prints on stderr) and prints one text.
     // What each flag does is covered by the setup tests and the build tests.
