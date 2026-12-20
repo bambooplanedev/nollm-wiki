@@ -9,7 +9,7 @@
 //!   idf(t) = ln(1 + (N - df + 0.5) / (df + 0.5))
 //!   tf(t,p) = non-overlapping substring count of t in the lowercased content
 //!   body(t,p) = tf·(K1+1) / (tf + K1·(1 - B + B·len/avglen))
-//!   fields(t,p) = Σ W_f · tier_f(t) over name, alias, summary and heading; tier is 1.0
+//!   fields(t,p) = Σ W_f · tier_f(t) over title (W_NAME), alias, summary, heading; tier is 1.0
 //!                 for an exact or prefix hit, STEM_TIER for a stem hit
 //!               + W_SYMBOL if t is a whole item name, else W_SYMBOL_WORD for a word of
 //!                 one (× STEM_TIER on a stem hit)
