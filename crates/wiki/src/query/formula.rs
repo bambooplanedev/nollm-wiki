@@ -9,13 +9,24 @@
 //!   idf(t) = ln(1 + (N - df + 0.5) / (df + 0.5))
 //!   tf(t,p) = non-overlapping substring count of t in the lowercased content
 //!   body(t,p) = tf·(K1+1) / (tf + K1·(1 - B + B·len/avglen))
-//!   fields(t,p) = Σ W_f · tier_f(t) over name, title, alias, symbol, symbol doc,
-//!                 summary and heading; tier is 1.0 for an exact or prefix hit,
-//!                 STEM_TIER for a stem hit (symbol hits: W_SYMBOL whole name,
-//!                 W_SYMBOL_WORD a word of one)
+//!   fields(t,p) = Σ W_f · tier_f(t) over name, alias, summary and heading; tier is 1.0
+//!                 for an exact or prefix hit, STEM_TIER for a stem hit
+//!               + W_SYMBOL if t is a whole item name, else W_SYMBOL_WORD for a word of
+//!                 one (× STEM_TIER on a stem hit)
+//!               + W_SYMBOL_DOC·tier for the doc's first sentence; only if it misses,
+//!                 W_SYMBOL_DOC_REST·tier for the rest of the doc
+//!               + W_TITLE if the query's word set equals the page title's
+//!               + W_SYMBOL if the query's word set equals one item's name words
+//!               + W_IN_ONE_NAME if there are 2+ query words, all inside one longer
+//!                 item name (the two bonuses above only when t missed the title)
 //!   score(p) = Σ_t idf(t)·(fields(t,p) + W_BODY·body(t,p))
 //!              + W_FILE·Σ_{t names p's file} idf(n_t)/√n_t,  n_t = pages t names by file
-//!   order: score desc, then pagerank desc, then id asc
+//!   Each date in the query is one more token t, hitting only the memory notes
+//!   updated that day: fields = W_TITLE, no body, no file term.
+//!   Matching is OR: any token (or date) hitting makes a candidate, and there is no
+//!   coordination factor for the share of tokens matched.
+//!   order: score desc, then (notes-only scope) `updated` newest first, then pagerank
+//!          desc, then id asc; pagerank never enters the score.
 //! Symbol lines: per token idf·(name + doc) with the IW_* weights, test items × TEST_ITEM_FACTOR,
 //!   at most SYMBOLS_PER_PAGE per page, kept if ≥ MIN_REL_SYMBOL × the best line of the
 //!   response, or the page's own best line.
@@ -47,7 +58,7 @@ impl Wiki {
     // items included, test and module items never. A whole item name
     // scores `W_SYMBOL`, a word of one `W_SYMBOL_WORD`; `W_SYMBOL` sits
     // above the word weight plus the doc weight and below `W_NAME` (checked at compile time
-    // in `score.rs`), so a page naming the query beats a page whose names merely
+    // at the end of this file), so a page naming the query beats a page whose names merely
     // contain it, and a page titled by the query beats both. Tuned on the
     // symbol eval's `tune` split (2026-10-23): `W_SYMBOL_DOC` 0.5 → 0.75
     // moved a doc query to file@1; 1.0 cost a title query. `W_SYMBOL` 3.0 →
