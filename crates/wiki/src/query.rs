@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 mod dates;
+mod formula;
 mod resolve;
 mod score;
 mod search;
@@ -593,56 +594,6 @@ impl Wiki {
     /// sit on nearly every page and say nothing about it. Measured on the
     /// eval corpus, leaving them in made `exports` hit 17 of 17 pages.
     const GENERATED_HEADINGS: [&'static str; 3] = ["Body", "Exports", "Imports"];
-
-    // Field weights for search scoring. Values from the 2026-09-02
-    // search-scoring design; tuning is a constants-only change.
-    // `W_HEADING` is deliberately below `W_SUMMARY`: at 1.5 an incidental
-    // heading word on a large page outranked the page named for the query.
-    const W_NAME: f64 = 3.0;
-    // Added per token when the query is the page's whole title: a title
-    // query finds its page although symbol words of other pages share the
-    // title's words (`summary_suffix` against the page `Summary`).
-    const W_TITLE: f64 = 3.0;
-    // Added for a token that is the page's file name or a path suffix of it
-    // (`names_file`), times `idf` of the N pages it names and over `sqrt(N)`: a
-    // name on many pages (`mod.rs`) must not crowd out the answer to the query's
-    // other words, and `df` would sink a header many files include. Measured
-    // 2026-11-01 on 3 local projects, 866 queries naming a unique file: first
-    // in 778 (19 before), top 5 in all (126 before), the other answer's top 10
-    // unchanged. 120 naming a shared name: that answer's top 5 106 of 108 (base
-    // 108); a sort key cut it to 26, plain `df` idf at 12.0 to 81.
-    const W_FILE: f64 = Self::W_NAME + Self::W_TITLE;
-    const W_ALIAS: f64 = 2.0;
-    // Page fields from code items (`symbol_fields`), private and method
-    // items included, test and module items never. A whole item name
-    // scores `W_SYMBOL`, a word of one `W_SYMBOL_WORD`; `W_SYMBOL` sits
-    // above the word weight plus the doc weight and below `W_NAME` (checked at compile time
-    // in `score.rs`), so a page naming the query beats a page whose names merely
-    // contain it, and a page titled by the query beats both. Tuned on the
-    // symbol eval's `tune` split (2026-10-23): `W_SYMBOL_DOC` 0.5 → 0.75
-    // moved a doc query to file@1; 1.0 cost a title query. `W_SYMBOL` 3.0 →
-    // 2.8 restored the `W_NAME` rule and moved no eval rank.
-    const W_SYMBOL: f64 = 2.8;
-    const W_SYMBOL_WORD: f64 = 2.0;
-    // Per word, when all the query's words sit inside one longer item name.
-    const W_IN_ONE_NAME: f64 = 1.0;
-    const W_SYMBOL_DOC: f64 = 0.75;
-    // A token the first sentence misses but the rest of the doc has.
-    const W_SYMBOL_DOC_REST: f64 = Self::W_SYMBOL_DOC / 2.0;
-    const W_SUMMARY: f64 = 1.5;
-    const W_HEADING: f64 = 1.0;
-    const W_BODY: f64 = 1.0;
-    // BM25 term-frequency saturation (`K1`) and length-normalisation
-    // strength (`B`). Textbook values, untuned: nineteen eval cases cannot
-    // tell `B = 0.5` from `0.75`.
-    const K1: f64 = 1.2;
-    const B: f64 = 0.75;
-
-    /// The share of a field's weight a stem-only hit earns: below an exact
-    /// or prefix hit, so `sorted` still prefers the page that says `sorted`
-    /// over one that says `sorting`. 0.3 measured 2026-10-31 against 0.5:
-    /// same symbol and retrieval evals, hint precision 12/18 vs 11/18.
-    pub(crate) const STEM_TIER: f64 = 0.3;
 }
 
 #[cfg(test)]
