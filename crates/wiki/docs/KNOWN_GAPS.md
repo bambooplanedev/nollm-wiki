@@ -182,8 +182,8 @@ per question is noise-level: treat single results as anecdotes.
   X-macro writes (`ENTRY(x)` in the enum body) is none, and the grammar
   closes the enum at the macro call, so the values after it are no
   enumerators either (one may remain a file-scope value with a broken
-  signature). A value with an attribute (`V ATTR = 2`, `V [[deprecated]] =
-  4`, `V __attribute__((deprecated)) = 4`) is kept, but a standard
+  signature). A value with an attribute (`V ATTR = 2`,
+  `V [[deprecated]] = 4`, `V __attribute__((deprecated)) = 4`) is kept, but a standard
   attribute can also make the grammar close the enum at that value
   (`V [[deprecated("old")]] = 4`, `V [[maybe_unused]],`): the value keeps
   its name but not its `= …`, and the values after it are no enumerators

@@ -14,7 +14,7 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 # Exact grammar and tree-sitter versions: a git dependency's lock file is
 # ignored by its consumer, and a grammar bump changes what is extracted.
-tree-sitter = "=0.27.2"
+tree-sitter = "=0.27.3"
 tree-sitter-rust = "=0.24.2"
 tree-sitter-python = "=0.25.0"
 tree-sitter-javascript = "=0.25.0"
