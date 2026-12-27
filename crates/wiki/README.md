@@ -676,7 +676,9 @@ whole word, that line ends `. 4 code files contain it: <path>, <path>, <path>, �
 defines gets `<name>: indexed definition in code pages only; use kind "code"` (or the module-name form) and its code definitions, then, unlike
 `code`, the test pages that rank for it under `the test pages below match its words`.
 Under any kind filter, a name the filter hides but another page defines (a `code:python` or `docs` search for a Rust function)
-(or a page's file stem) gets `<name>: not in the kind searched; search without kind`, never `no indexed definition of`; when
+(or a page's file stem) gets `<name>: no indexed definition in the kind searched; search without kind`, never `no indexed definition of`
+(with `code` or `code:<lang>`, when non-test code files hold the name as a whole word, that line ends with the same
+`. 4 code files contain it: … — grep for it`); when
 the ranked pages follow, `the pages below match its words` says they match the words, not the name.
 The answer for the other names comes after it, as if they were the whole query. A gtest test
 (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`, `TYPED_TEST_P`) is the item `Suite::Name`: `Name`,

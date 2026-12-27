@@ -202,8 +202,8 @@ per question is noise-level: treat single results as anecdotes.
   A one-letter shell global (`I`) is not found and gets no `no indexed definition of` line: a one-letter word is not identifier-shaped.
   A name the other side of the test split defines is not called missing
   (`code` points to `tests` and `tests` to `code`, with the definitions); under any
-  other kind filter a name held elsewhere gets `not in the kind searched;
-  search without kind` and, with ranked pages, `the pages below match its words`, without its definitions.
+  other kind filter a name held elsewhere gets `no indexed definition in
+  the kind searched; search without kind` and, with ranked pages, `the pages below match its words`, without its definitions.
   A gtest test is found as `Suite::Name` only in the five plain macro forms
   over two bare names; a test from another framework's macro, a macro
   wrapping `TEST`, or a parameterized instance name (`Inst/Suite.Name/0`)

@@ -690,7 +690,9 @@ adds one.
 не тестовий код, отримує `<name>: indexed definition in code pages only; use kind "code"` (або форму для назви модуля) і свої визначення в коді, а далі,
 на відміну від `code`, тестові сторінки, що ранжуються для неї, під рядком `the test pages below match its words`.
 З будь-яким фільтром виду назва, яку фільтр ховає, але має інша сторінка (пошук `code:python` чи `docs` за функцією Rust,
-або за назвою файлу сторінки), отримує `<name>: not in the kind searched; search without kind`, а не `no indexed definition of`;
+або за назвою файлу сторінки), отримує `<name>: no indexed definition in the kind searched; search without kind`, а не `no indexed definition of`
+(з `code` чи `code:<lang>`, якщо назву як ціле слово містять нетестові файли коду, рядок закінчується тим самим
+`. 4 code files contain it: … — grep for it`);
 коли далі йдуть ранжовані сторінки, рядок `the pages below match its words` каже, що вони збігаються зі словами, а не з назвою. Відповідь для решти назв іде далі,
 наче лише вони були в запиті. Тест gtest (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`,
 `TYPED_TEST_P`) — елемент `Suite::Name`: його знаходять `Name`, `Suite::Name` і `Suite.Name` (у пошуку

@@ -782,10 +782,11 @@ matching:
   being answered as a query of their own, so one call gives the definition.
   A `not_found` name left over under any kind filter that `not_found` with
   no kind does not list (a `code:<lang>` or `docs` search for a name another
-  language defines, or a page's file stem) is `elsewhere`: `<name>: not in
-  the kind searched; search without kind` replaces `no indexed definition
-  of`, followed by `the pages below match its words` when the hits are the
-  ranked pages (`ranked` counts these names); the JSON first hit adds
+  language defines, or a page's file stem) is `elsewhere`: `<name>: no
+  indexed definition in the kind searched; search without kind` replaces
+  `no indexed definition of` (under `code` and `code:<lang>` with the same
+  files clause, `held_in_code`), followed by `the pages below match its
+  words` when the hits are the ranked pages (`ranked` counts these names); the JSON first hit adds
   `elsewhere`, and `pages_match_words` marks the first ranked page.
   Under `tests` the whole query still ranks the test pages, which follow
   under `the test pages below match its words`: the tests that mention a
