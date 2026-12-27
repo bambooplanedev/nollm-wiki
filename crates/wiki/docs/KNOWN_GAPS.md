@@ -223,7 +223,7 @@ per question is noise-level: treat single results as anecdotes.
   A name with more than 3 definitions shows 3, one per page first, and a
   `+N more named …` line that counts the rest but does not list them.
   `--format json` stays an array of hits, so the answer-level fields
-  (`no_symbol`, `tests_only`, `code_only`, `elsewhere`, `tests_also_match`) ride on its first hit and
+  (`no_symbol`, `tests_only`, `code_only`, `file_name_only`, `in_code_files`, `elsewhere`, `tests_also_match`) ride on its first hit and
   an answer with no hit (`[]`) loses them. On the 2026-11-11 bench replay
   of 137 definition greps, one search with all names found 344 of 371
   defined names (113 before exact names, 329 before nested Python functions);

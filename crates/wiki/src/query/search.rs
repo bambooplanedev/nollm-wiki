@@ -257,7 +257,8 @@ impl Wiki {
     /// Of `names` (`not_found` for a `kind` search), those a search of
     /// `kind.other()` would find (a `code` search's names only tests define,
     /// a `tests` search's names only code defines), as a name or the file
-    /// stem of a page. Empty for a kind with no other.
+    /// stem of a page. Empty for a kind with no other. A name `code:<lang>`
+    /// misses but code in another language defines is not among them.
     pub fn in_other_kind(
         &self,
         names: &[String],
@@ -267,6 +268,7 @@ impl Wiki {
         let Some(other) = kind.and_then(KindFilter::other) else {
             return Vec::new();
         };
+        let whole = other.other();
         let other = Some(&other);
         names
             .iter()
@@ -274,7 +276,51 @@ impl Wiki {
                 !self.definitions(n, other, tag).is_empty()
                     || !self.stem_pages(n, other, tag).is_empty()
             })
+            .filter(|n| {
+                kind == whole.as_ref() || !self.not_found(n, whole.as_ref(), tag).is_empty()
+            })
             .cloned()
+            .collect()
+    }
+
+    /// Of `names` (`in_other_kind`), those no item on a page of `kind`
+    /// defines: only a file or folder there has the name.
+    pub fn stems_only(
+        &self,
+        names: &[String],
+        kind: &KindFilter,
+        tag: Option<&str>,
+    ) -> Vec<String> {
+        names
+            .iter()
+            .filter(|n| self.definitions(n, Some(kind), tag).is_empty())
+            .cloned()
+            .collect()
+    }
+
+    /// Each of `names` that the source of a code page outside the tests
+    /// holds as a whole word, with the paths of all such pages, sorted. Only
+    /// `## Body` counts: another section may link the test page of that name.
+    pub fn held_in_code(&self, names: &[String]) -> Vec<(String, Vec<String>)> {
+        names
+            .iter()
+            .filter_map(|n| {
+                let mut paths: Vec<String> = self
+                    .entries
+                    .values()
+                    .filter(|e| !e.memory && e.shown(Some(&KindFilter::Code), None))
+                    .filter(|e| {
+                        let page = self.body(&e.id);
+                        holds(page, n)
+                            && crate::rewrite::parse_sections(page)
+                                .get("Body")
+                                .is_some_and(|b| holds(b, n))
+                    })
+                    .map(|e| e.path.clone())
+                    .collect();
+                paths.sort();
+                (!paths.is_empty()).then(|| (n.clone(), paths))
+            })
             .collect()
     }
 

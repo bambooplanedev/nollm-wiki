@@ -176,7 +176,7 @@ fn the_answer_lines_name_the_tests_kind() {
     let pointer = "tests also match";
     // The test definition itself, and no ranked pages for the name.
     let t = text(&w, "only_in_tests", code);
-    let head = "only_in_tests: in test pages only; use kind \"tests\"\n";
+    let head = "only_in_tests: indexed definition in test pages only; use kind \"tests\"\n";
     assert!(t.starts_with(head), "{t}");
     assert!(
         t.contains("\n  tests/ledger_flow.rs:2-2  only_in_tests"),
@@ -184,8 +184,13 @@ fn the_answer_lines_name_the_tests_kind() {
     );
     assert!(!t.contains("src/") && !t.contains(pointer), "{t}");
     assert_eq!(t.lines().count(), 3, "{t}");
-    // A test file's module name: its page line.
+    // A test file's module name: its page line. The source page's links to
+    // the test page are not its source.
     let t = text(&w, "ledger_flow", code);
+    assert!(
+        t.starts_with("ledger_flow: no indexed definition, only the name of a test file or folder; use kind \"tests\"\n"),
+        "{t}"
+    );
     assert!(t.contains("  tests/ledger_flow.rs  "), "{t}");
     assert!(!t.contains("src/"), "{t}");
     // The other names keep their answer, ranked by their own words.
@@ -214,7 +219,7 @@ fn a_name_only_code_defines_is_not_missing_under_tests() {
     assert_eq!(w.in_other_kind(&missing, tests, None), ["post_balance"]);
     let t = text(&w, "post_balance", tests);
     assert!(
-        t.starts_with("post_balance: in code pages only; use kind \"code\"\n"),
+        t.starts_with("post_balance: indexed definition in code pages only; use kind \"code\"\n"),
         "{t}"
     );
     assert!(t.contains("\n  src/ledger.rs:1-2  post_balance"), "{t}");
@@ -228,7 +233,10 @@ fn a_name_only_code_defines_is_not_missing_under_tests() {
     assert!(!ranked.contains("src/"), "{t}");
     // Another name keeps its own answer.
     let t = text(&w, "post_balance only_in_tests", tests);
-    assert!(t.starts_with("post_balance: in code pages only"), "{t}");
+    assert!(
+        t.starts_with("post_balance: indexed definition in code pages only"),
+        "{t}"
+    );
     assert!(t.contains("tests/ledger_flow.rs:2-2  only_in_tests"), "{t}");
     let t = text(&w, "post_balance zq_xv", tests);
     assert!(
@@ -243,6 +251,79 @@ fn a_name_only_code_defines_is_not_missing_under_tests() {
     assert_eq!(v[1]["pages_match_words"], true);
     assert!(v[0].get("pages_match_words").is_none(), "{}", v[0]);
     assert!(v[0].get("tests_only").is_none(), "{}", v[0]);
+}
+
+/// A name only test pages have may still be text in the code: the answer
+/// counts the files that hold it, and tells a definition from a file name.
+#[test]
+fn a_name_only_tests_have_says_which_code_files_hold_it() {
+    let (_d, w) = common::compiled_wiki(&[
+        (
+            "src/a.rs",
+            "// Mirrors also_held.\npub fn first() -> &'static str {\n    \"paint_layers\"\n}\n",
+        ),
+        ("src/b.rs", "pub fn second() {} // paint_layers\n"),
+        ("src/c.rs", "pub fn third() {} // paint_layers\n"),
+        ("src/d.rs", "pub fn fourth() {} // paint_layers\n"),
+        // Not the whole word.
+        ("src/e.rs", "pub fn fifth() {} // paint_layers_old\n"),
+        ("tests/paint_layers/mod.rs", "fn draws() {}\n"),
+        (
+            "tests/flow.rs",
+            "fn only_checked() {}\nfn also_held() {}\nfn only_twice() {}\n",
+        ),
+    ]);
+    let code = Some(&KindFilter::Code);
+    let folder = "paint_layers: no indexed definition, only the name of a test file or folder; use kind \"tests\". 4 code files contain it: src/a.rs, src/b.rs, src/c.rs, … — grep for it\n";
+    let held = "also_held: indexed definition in test pages only; use kind \"tests\". 1 code file contains it: src/a.rs — grep for it\n";
+    let t = text(&w, "paint_layers", code);
+    assert!(t.starts_with(folder), "{t}");
+    assert!(t.contains("  tests/paint_layers/mod.rs  "), "{t}");
+    // No ranked list of the code pages.
+    assert!(!t.contains("  src/"), "{t}");
+    let t = text(&w, "also_held", code);
+    assert!(t.starts_with(held), "{t}");
+    // Each name keeps its own facts; equal ones share a line.
+    let q = "paint_layers only_checked also_held only_twice";
+    let t = text(&w, q, code);
+    let shared =
+        "only_checked, only_twice: indexed definition in test pages only; use kind \"tests\"\n";
+    assert!(t.starts_with(&format!("{folder}{shared}{held}")), "{t}");
+    let v = json(&w, q, code);
+    assert_eq!(v[0]["file_name_only"], serde_json::json!(["paint_layers"]));
+    assert_eq!(
+        v[0]["in_code_files"],
+        serde_json::json!([
+            {"name": "paint_layers", "count": 4, "paths": ["src/a.rs", "src/b.rs", "src/c.rs"]},
+            {"name": "also_held", "count": 1, "paths": ["src/a.rs"]},
+        ])
+    );
+    let v = json(&w, "only_checked", code);
+    for k in ["file_name_only", "in_code_files"] {
+        assert!(v[0].get(k).is_none(), "{k}: {}", v[0]);
+    }
+}
+
+/// The other way round, and under one language, the line claims no more than
+/// is so.
+#[test]
+fn a_file_name_is_no_definition_and_another_language_is_code_too() {
+    let (_d, w) = common::compiled_wiki(&[
+        ("src/paint_layers.rs", "pub fn draw() {}\n"),
+        ("src/mix.py", "def paint_mix():\n    pass\n"),
+        ("tests/flow.rs", "fn paint_mix() {}\n"),
+    ]);
+    let t = text(&w, "paint_layers", Some(&KindFilter::Tests));
+    assert!(
+        t.starts_with("paint_layers: no indexed definition, only the name of a code file or folder; use kind \"code\"\n"),
+        "{t}"
+    );
+    // Python code defines it, so it is not in the tests only.
+    let t = text(&w, "paint_mix", KindFilter::parse("code:rust").as_ref());
+    assert!(
+        t.starts_with("paint_mix: not in the kind searched; search without kind\n"),
+        "{t}"
+    );
 }
 
 fn json(w: &Wiki, q: &str, kind: Option<&KindFilter>) -> Vec<serde_json::Value> {
@@ -324,7 +405,9 @@ fn cli_search_splits_tests() {
     assert!(all.contains("tests/") && !all.contains(pointer), "{all}");
     let names = cli(&out, &["only_in_tests", "--kind", "code"]);
     assert!(
-        names.starts_with("only_in_tests: in test pages only; use kind \"tests\"\n"),
+        names.starts_with(
+            "only_in_tests: indexed definition in test pages only; use kind \"tests\"\n"
+        ),
         "{names}"
     );
     assert!(!names.contains(pointer), "{names}");

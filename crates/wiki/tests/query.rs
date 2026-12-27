@@ -3232,7 +3232,7 @@ fn a_gtest_test_is_found_by_name_suite_and_both() {
     for q in ["PostsTwice", "LedgerSuite.PostsTwice", "LedgerSuite"] {
         let t = wiki::serve::search_text(&w, q, code, None, Some(10));
         assert!(
-            t.contains(": in test pages only; use kind \"tests\"\n"),
+            t.contains(": indexed definition in test pages only; use kind \"tests\"\n"),
             "{q}: {t}"
         );
         assert!(t.contains(line), "{q}: {t}");
@@ -3302,7 +3302,9 @@ fn a_dotted_name_is_qualified_for_code_only_and_echoed_as_typed() {
         Some(10),
     );
     assert!(
-        t.starts_with("LedgerSuite.PostsTwice: in test pages only; use kind \"tests\"\n"),
+        t.starts_with(
+            "LedgerSuite.PostsTwice: indexed definition in test pages only; use kind \"tests\"\n"
+        ),
         "{t}"
     );
 }
@@ -3337,7 +3339,7 @@ fn a_dotted_word_ranks_pages_as_typed() {
     ]);
     let t = wiki::serve::search_text(&w, "Gauge.level", Some(&KindFilter::Tests), None, Some(10));
     assert!(
-        t.starts_with("Gauge.level: in code pages only; use kind \"code\"\n"),
+        t.starts_with("Gauge.level: indexed definition in code pages only; use kind \"code\"\n"),
         "{t}"
     );
     assert!(t.contains("  src/gauge.h:2-2  Gauge::level  "), "{t}");
@@ -3386,7 +3388,7 @@ fn a_dotted_word_only_tests_define_keeps_its_code_pages() {
         Some(10),
     );
     assert!(
-        t.starts_with("GaugeSuite.Resets: in test pages only; use kind \"tests\"\n"),
+        t.starts_with("GaugeSuite.Resets: indexed definition in test pages only; use kind \"tests\". 1 code file contains it: src/panel.cpp — grep for it\n"),
         "{t}"
     );
     let (pointer, ranked) = t

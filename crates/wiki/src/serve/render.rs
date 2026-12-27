@@ -230,6 +230,9 @@ fn kind_words(other: &KindFilter) -> (&'static str, &'static str) {
     }
 }
 
+/// Most paths an answer names of the code files that hold a name.
+const HELD_PATHS: usize = 3;
+
 /// What a `search` answers, which its line and JSON renderings share.
 struct Answer {
     /// Names a page whose members were not indexed holds, with that page's
@@ -238,6 +241,12 @@ struct Answer {
     /// Names defined only in the other kind (`Wiki::in_other_kind`): on
     /// test pages for a `code` search, outside them for a `tests` one.
     other_only: Vec<String>,
+    /// Of `other_only`, those that are only a file's or folder's name there
+    /// (`Wiki::stems_only`).
+    stems_only: Vec<String>,
+    /// Of `other_only` in a `code` search, those the source of a code file
+    /// holds as a word, with the files (`Wiki::held_in_code`).
+    held: Vec<(String, Vec<String>)>,
     /// That kind (`KindFilter::other`).
     other: Option<KindFilter>,
     /// Their definitions there (`Wiki::definitions_in`).
@@ -303,6 +312,14 @@ fn answer(
         }
         _ => Vec::new(),
     };
+    let stems_only = match &other {
+        Some(o) => as_typed(w.stems_only(&other_only, o, tag)),
+        None => Vec::new(),
+    };
+    let held = match other {
+        Some(KindFilter::Tests) => w.held_in_code(&as_typed(other_only.clone())),
+        _ => Vec::new(),
+    };
     let missing: Vec<String> = missing
         .into_iter()
         .filter(|n| !other_only.contains(n))
@@ -348,6 +365,8 @@ fn answer(
         tests_cut: tests_cut && other_only.is_empty(),
         kept,
         other_only: as_typed(other_only),
+        stems_only,
+        held,
         other,
         other_hits,
         missing,
@@ -359,8 +378,10 @@ fn answer(
 }
 
 /// The default line answer to a `search`: for a query of names alone, a
-/// line sending names only the other kind defines to that kind (`code` to
-/// `tests`, `tests` to `code`), with their definitions there, then a line for names the kind
+/// line sending names only the other kind has to that kind (`code` to
+/// `tests`, `tests` to `code`), saying whether it defines them or only names
+/// a file so and which code files still hold them, with their definitions
+/// there, then a line for names the kind
 /// filter hides that another page holds (`elsewhere`), then a line naming the names no item defines, saying the
 /// pages below match their words when they are the ranked pages; then
 /// `search_lines` of the hits, and a last line when a test page ranked
@@ -382,10 +403,28 @@ pub fn search_text(
     }
     if let (false, Some(other)) = (a.other_only.is_empty(), &a.other) {
         let (pages, kind) = kind_words(other);
-        out += &format!(
-            "{}: in {pages} pages only; use kind \"{kind}\"\n",
-            a.other_only.join(", ")
-        );
+        // Names with the same facts share a line; one code holds has its own.
+        let mut lines: Vec<(Vec<&str>, String)> = Vec::new();
+        for n in &a.other_only {
+            let mut fact = if a.stems_only.contains(n) {
+                format!("no indexed definition, only the name of a {pages} file or folder")
+            } else {
+                format!("indexed definition in {pages} pages only")
+            };
+            fact += &format!("; use kind \"{kind}\"");
+            let held = a.held.iter().find(|(h, _)| h == n);
+            if let Some((_, paths)) = held {
+                fact += &held_words(paths);
+            }
+            let same = lines.iter().position(|(_, f)| held.is_none() && *f == fact);
+            match same {
+                Some(k) => lines[k].0.push(n.as_str()),
+                None => lines.push((vec![n.as_str()], fact)),
+            }
+        }
+        for (names, fact) in lines {
+            out += &format!("{}: {fact}\n", names.join(", "));
+        }
         out += &search_lines(&a.other_hits);
         if a.missing.is_empty() && a.ranked && !a.hits.is_empty() {
             let whose = if a.other_only.len() == 1 {
@@ -450,10 +489,30 @@ pub fn search_text(
     out
 }
 
+/// `. 2 code files contain it: a.rs, b.rs — grep for it`.
+fn held_words(paths: &[String]) -> String {
+    let files = if paths.len() == 1 {
+        "file contains"
+    } else {
+        "files contain"
+    };
+    let more = if paths.len() > HELD_PATHS {
+        ", …"
+    } else {
+        ""
+    };
+    let shown = paths[..paths.len().min(HELD_PATHS)].join(", ");
+    format!(
+        ". {} code {files} it: {shown}{more} — grep for it",
+        paths.len()
+    )
+}
+
 /// `search_text`'s answer as `search_json`: the other kind's definitions,
 /// then the hits, the first ranked test page after them marked
 /// `pages_match_words: true`. The first hit adds `no_symbol` and
-/// `tests_only`, `code_only` or `elsewhere` (name lists) and
+/// `tests_only`, `code_only` or `elsewhere` (name lists), `file_name_only`
+/// (those of them no item defines), `in_code_files` (count and first paths) and
 /// `tests_also_match: true` when the line answer has those lines; an answer
 /// with no hit has nowhere to put them.
 pub fn search_json_text(
@@ -497,6 +556,20 @@ pub fn search_json_text(
         }
         if let (false, Some(other)) = (a.other_only.is_empty(), &a.other) {
             first[format!("{}_only", kind_words(other).1)] = a.other_only.into();
+        }
+        if !a.stems_only.is_empty() {
+            first["file_name_only"] = a.stems_only.into();
+        }
+        if !a.held.is_empty() {
+            let h: Vec<_> = a
+                .held
+                .iter()
+                .map(|(name, paths)| {
+                    let shown = &paths[..paths.len().min(HELD_PATHS)];
+                    serde_json::json!({"name": name, "count": paths.len(), "paths": shown})
+                })
+                .collect();
+            first["in_code_files"] = h.into();
         }
         if a.tests_cut {
             first["tests_also_match"] = true.into();

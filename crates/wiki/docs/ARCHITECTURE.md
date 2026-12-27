@@ -767,9 +767,16 @@ matching:
   query of names alone, `Wiki::in_other_kind` picks the `not_found` names a
   search of the other kind (`KindFilter::other`: `tests` for `code`, `code`
   for `tests`) would find (a definition on, or the module stem of, such a
-  page), and the line output opens with `<name>: in test pages only; use
-  kind "tests"` (or `in code pages only; use kind "code"`) in place of
-  `no indexed definition of`, then those names' definitions there
+  page), and the line output opens with `<name>: indexed definition in
+  test pages only; use kind "tests"`, or, when no item there has the name
+  (`Wiki::stems_only`), `<name>: no indexed definition, only the name of a
+  test file or folder; use kind "tests"` (`code` for `test` and `tests` the
+  other way round). Under `code`, `Wiki::held_in_code` looks for the name as
+  a whole word in the source of every non-test code page, and a hit adds the
+  count and up to three paths, `. 4 code files contain it: … — grep for it`:
+  the name may be a string the task is about. Names with equal facts share
+  a line. These lines stand in place of
+  `no indexed definition of`; then come those names' definitions there
   (`Wiki::definitions_in`: `lift_names` under that kind, so the same cap and
   marker) and, under `code`, no ranked pages for them, the other names
   being answered as a query of their own, so one call gives the definition.
@@ -793,7 +800,8 @@ matching:
   definitions, the other missing names, whether the hits are the ranked
   pages, the hits, the pointer); the JSON array keeps its fields and order
   and adds `more` to a capped symbol and `no_symbol`, `tests_only` or
-  `code_only`, `elsewhere`, `unindexed`, `tests_also_match` to its first hit. A file past
+  `code_only`, `file_name_only`, `in_code_files`, `elsewhere`, `unindexed`,
+  `tests_also_match` to its first hit. A file past
   `wiki_code::MEMBERS_PER_FILE` (2,000) C/C++ data members keeps none of
   them as items, and one past 2,000 enum values none of those (counted
   apart, so either set stays when only the other is past), and records the

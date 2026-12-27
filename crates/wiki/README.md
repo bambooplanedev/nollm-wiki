@@ -635,7 +635,7 @@ clean directory.
   `#[cfg(test)]` code) stay under `code`. `code` and `tests` split the hits after scoring, so a page
   scores the same under either as in an unsplit search. When a test page would have been the first
   page of a `code` search, a last line says `tests also match; use kind "tests"` (not after a
-  `in test pages only` line).
+  `use kind "tests"` line for a name only tests have).
 - `--tag <tag>` — only pages carrying this tag (`#` and case ignored; `a` also matches `a/b`). With
   no query, lists every such page. A query, `--tag` or `--docs` is required.
 - `--docs <FILE>` (repeatable) — search the heading and bold-step labels of these Markdown files instead
@@ -667,9 +667,13 @@ name of the query is defined, the ranked pages follow and the line ends
 `; the pages below match its words` (`their words` for several names): they match the name's words,
 not the name. With `code`, a name
 defined only on test pages, or the module name of a test file only, gets
-`<name>: in test pages only; use kind "tests"` first instead, followed by those test definitions
-(the lines `tests` would give) and no ranked pages for it; with `tests`, a name only non-test code
-defines gets `<name>: in code pages only; use kind "code"` and its code definitions, then, unlike
+`<name>: indexed definition in test pages only; use kind "tests"` first instead (for a module name
+`<name>: no indexed definition, only the name of a test file or folder; use kind "tests"`), followed
+by those test definitions
+(the lines `tests` would give) and no ranked pages for it. When non-test code files hold the name as a
+whole word, that line ends `. 4 code files contain it: <path>, <path>, <path>, … — grep for it`. With
+`tests`, a name only non-test code
+defines gets `<name>: indexed definition in code pages only; use kind "code"` (or the module-name form) and its code definitions, then, unlike
 `code`, the test pages that rank for it under `the test pages below match its words`.
 Under any kind filter, a name the filter hides but another page defines (a `code:python` or `docs` search for a Rust function)
 (or a page's file stem) gets `<name>: not in the kind searched; search without kind`, never `no indexed definition of`; when
@@ -697,7 +701,9 @@ symbol `{path, start_line, end_line, name, signature, doc}`; a memory note adds 
 and, when they apply, `author`, `mine`, `edited` and `superseded_by`. The JSON answer is the line
 answer's: the other kind's definitions of a name only that kind defines come first, a symbol past the per-name cap
 adds `more: {count, pages, owned}` (the `+N more` line), and the first hit adds `no_symbol` and
-`tests_only`, `code_only` or `elsewhere` (lists of names), `unindexed` and `occurs_in` (`[{name, path}]`) and `tests_also_match: true` when
+`tests_only`, `code_only` or `elsewhere` (lists of names), `file_name_only`
+(those of them that only a file or folder has), `in_code_files`
+(`[{name, count, paths}]`, at most three paths), `unindexed` and `occurs_in` (`[{name, path}]`) and `tests_also_match: true` when
 the line answer has those lines; the first test page after a `tests` pointer's code definitions adds
 `pages_match_words: true` (the `the test pages below match its words` line).
 An answer with no hit is `[]` and carries none of them.

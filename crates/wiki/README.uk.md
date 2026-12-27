@@ -649,7 +649,7 @@ adds one.
   модуль Rust `tests.rs`, вбудований код `#[cfg(test)]`) лишаються в `code`. `code` і `tests`
   розділяють збіги вже після підрахунку балів, тож сторінка має той самий бал, що й у пошуку без розділу.
   Коли тестова сторінка була б першою сторінкою пошуку `code`, останній рядок каже
-  `tests also match; use kind "tests"` (але не після рядка `in test pages only`).
+  `tests also match; use kind "tests"` (але не після рядка `use kind "tests"` для назви, яку мають лише тести).
 - `--tag <tag>` — лише сторінки з цим тегом (`#` і регістр не враховуються; `a` збігається і з `a/b`). Без
   запиту дає список усіх таких сторінок. Потрібен запит, `--tag` або `--docs`.
 - `--docs <FILE>` (можна повторювати) — шукати за заголовками й жирними кроками цих файлів Markdown замість
@@ -683,9 +683,11 @@ adds one.
 `; the pages below match its words` (`their words` для кількох назв): вони збігаються зі словами
 назви, а не з нею самою. З `code` назва, яку
 визначено лише на тестових сторінках або яка є назвою модуля лише тестового файлу, натомість отримує
-першим рядок `<name>: in test pages only; use kind "tests"`, а за ним самі ці тестові визначення
-(рядки, які дав би `tests`) без ранжованих сторінок для неї; з `tests` назва, яку визначає лише
-не тестовий код, отримує `<name>: in code pages only; use kind "code"` і свої визначення в коді, а далі,
+першим рядок `<name>: indexed definition in test pages only; use kind "tests"` (для назви модуля —
+`<name>: no indexed definition, only the name of a test file or folder; use kind "tests"`), а за ним самі ці тестові визначення
+(рядки, які дав би `tests`) без ранжованих сторінок для неї. Якщо назву як ціле слово містять
+нетестові файли коду, рядок закінчується `. 4 code files contain it: <path>, <path>, <path>, … — grep for it`. З `tests` назва, яку визначає лише
+не тестовий код, отримує `<name>: indexed definition in code pages only; use kind "code"` (або форму для назви модуля) і свої визначення в коді, а далі,
 на відміну від `code`, тестові сторінки, що ранжуються для неї, під рядком `the test pages below match its words`.
 З будь-яким фільтром виду назва, яку фільтр ховає, але має інша сторінка (пошук `code:python` чи `docs` за функцією Rust,
 або за назвою файлу сторінки), отримує `<name>: not in the kind searched; search without kind`, а не `no indexed definition of`;
@@ -715,7 +717,8 @@ Python-функція, визначена в тілі іншої функції,
 коли застосовно, `author`, `mine`, `edited`, `superseded_by`. Відповідь JSON та сама, що й рядкова:
 визначення назви, яку визначає лише інший вид сторінок, ідуть першими, символ понад обмеження на назву
 додає `more: {count, pages, owned}` (рядок `+N more`), а перший збіг додає `no_symbol` і `tests_only`,
-`code_only` чи `elsewhere` (списки назв), `unindexed` і `occurs_in` (`[{name, path}]`) та `tests_also_match: true`, коли рядкова відповідь
+`code_only` чи `elsewhere` (списки назв), `file_name_only` (ті з них, які має лише файл або тека), `in_code_files`
+(`[{name, count, paths}]`, щонайбільше три шляхи), `unindexed` і `occurs_in` (`[{name, path}]`) та `tests_also_match: true`, коли рядкова відповідь
 має ці рядки; перша тестова сторінка після визначень у коді з рядка `tests` додає `pages_match_words: true`
 (рядок `the test pages below match its words`). Відповідь без збігів —
 це `[]`, і жодного з них вона не несе.
