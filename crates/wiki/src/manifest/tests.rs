@@ -226,10 +226,11 @@ fn items_json_keys_each_code_page_by_id_and_skips_pages_without_items() {
         },
     ];
     // Each item's keys in declaration order, the `None` ones skipped;
-    // `alpha` has no items, so it has no key.
+    // `alpha` has no items, so it has no key. A NUL byte comes first.
     assert_eq!(
         render_items_json(&ents),
         concat!(
+            "\0",
             r#"{"beta":["#,
             r#"{"kind":"fn","name":"build_beta","signature":"pub fn build_beta()","start_line":1,"end_line":1,"public":true},"#,
             r#"{"kind":"method","name":"build","owner":"Beta","signature":"fn build()","start_line":3,"end_line":5,"doc":"Builds.","public":false,"twin":"beta.cpp:2-4","test":true,"calls":["beta.rs:1-1"]}]}"#

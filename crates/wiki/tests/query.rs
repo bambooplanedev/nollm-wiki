@@ -490,6 +490,20 @@ fn search_without_items_json_has_no_symbol_lines() {
     }
 }
 
+/// A wiki compiled before `items.json` opened with a NUL byte still loads.
+#[test]
+fn items_json_loads_with_and_without_its_leading_nul() {
+    let (_dir, _, out) = common::compiled(&[("lib.rs", "pub fn alpha_beta() {}\n")]);
+    let new = Wiki::load(&out).unwrap();
+    assert_eq!(new.items("lib").len(), 1);
+
+    let text = fs::read_to_string(out.join("items.json")).unwrap();
+    let bare = text.strip_prefix('\0').expect("a leading NUL");
+    fs::write(out.join("items.json"), bare).unwrap();
+    let old = Wiki::load(&out).unwrap();
+    assert_eq!(old.items("lib"), new.items("lib"));
+}
+
 /// Compiles `files` (relative path, contents) and loads the wiki.
 fn code_fixture(files: &[(&str, &str)]) -> (tempfile::TempDir, Wiki) {
     common::compiled_wiki(files)

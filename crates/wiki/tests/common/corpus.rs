@@ -68,7 +68,9 @@ pub fn compile_frozen(rel: &str, expected_hash: &str) -> (TempDir, PathBuf, Wiki
     (dir, output, wiki)
 }
 
-/// The JSON file `name` under a compiled output directory.
+/// The JSON file `name` under a compiled output directory, without the NUL
+/// byte `items.json` opens with.
 pub fn read_json(out: &Path, name: &str) -> serde_json::Value {
-    serde_json::from_str(&std::fs::read_to_string(out.join(name)).unwrap()).unwrap()
+    let text = std::fs::read_to_string(out.join(name)).unwrap();
+    serde_json::from_str(text.trim_start_matches('\0')).unwrap()
 }

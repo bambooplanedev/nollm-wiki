@@ -901,7 +901,8 @@ A code page's body is its source; its symbols and line ranges are in `items.json
   scored, never shown), `public`, `test` (test code), `twin` for a paired C++ declaration or
   definition, and for a function `calls` (the `path:start-end` of the functions it calls) and
   `call_lines` (for each, the lines that call it). A shell file's calls outside any function hang
-  off a `top_level` item.
+  off a `top_level` item. A NUL byte precedes the JSON, so `grep -r` does not print the file; a JSON
+  parser must skip it (`tail -c +2 items.json | jq .`).
 - **`llms.txt`** — pages at or above the median PageRank under `## Docs`, the rest under
   `## Optional`. Each line carries the page summary cut to 160 characters.
 - **`AGENTS.md`** — where to start, how to fetch a neighborhood or a module's symbol map, and that

@@ -138,6 +138,8 @@ SourceFile     →      Entity        →         BTreeMap<id,        →  Graph
    `--source`, `serve` reloads after its own compile instead). Items live
    beside the catalog, not in it, because they outweigh it several times over and
    `index.json` is read whole. `items.json` is one
+   NUL byte, so that `grep -r` takes the file for binary and does not print
+   it (`Wiki::load` reads it with or without the byte), then one
    compact object keyed by page id, in id order, holding only code pages
    with at least one item; each value lists that page's items, one object
    per item, keys in this order — `kind` (`fn`, `method`, `type` for a
