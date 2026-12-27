@@ -1325,6 +1325,25 @@ fn callers_list_one_level_by_default_with_tests_last() {
     );
 }
 
+/// A caller with many call lines shows the first five and counts the rest;
+/// the callers and their ranges all stay, and the index keeps every line.
+#[test]
+fn callers_show_the_first_five_lines_of_a_call() {
+    let call = "    target();\n";
+    let src = format!(
+        "pub fn target() {{}}\npub fn five() {{\n{}}}\npub fn seven() {{\n{}}}\n",
+        call.repeat(5),
+        call.repeat(7)
+    );
+    let (_dir, w) = code_fixture(&[("src/lib.rs", src.as_str())]);
+    assert_eq!(
+        w.callers("lib", "target", Some(1), None).unwrap(),
+        "callers of target  src/lib.rs:1-1 — 2 functions in 1 files\nsrc/lib.rs\n  2-8  fn  five  calls target at 3, 4, 5, 6, 7\n  9-17  fn  seven  calls target at 10, 11, 12, 13, 14, … +2 more\n"
+    );
+    let seven = w.items("lib").iter().find(|i| i.name == "seven").unwrap();
+    assert_eq!(seven.call_lines, [(10..=16).collect::<Vec<usize>>()]);
+}
+
 const CALLBACK_TS: &str = "export function renderCartLine(x: number): string {\n  return String(x);\n}\nexport function renderCart(xs: number[]): string {\n  return xs.map(renderCartLine).join(\",\");\n}\n";
 
 #[test]
@@ -1354,7 +1373,11 @@ fn empty_callers_say_what_is_not_seen() {
         .unwrap()
         .contains("not seen"));
     let cut = w.callers("lib", "target", Some(1), Some(1)).unwrap();
-    assert!(cut.contains("more functions — pass max_tokens"), "{cut}");
+    assert!(
+        cut.ends_with("more functions — narrow with Owner::name or a smaller depth, or grep for target in one folder\n"),
+        "{cut}"
+    );
+    assert!(!cut.contains("max_tokens"), "{cut}");
     assert!(!cut.contains("not seen"), "{cut}");
 }
 

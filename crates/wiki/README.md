@@ -760,7 +760,7 @@ whole lines.
 
 The functions that call function `<SYMBOL>` (`name` or `Owner::name`) on page `<ID>`, one
 `start-end  kind  Owner::name` line each, grouped by file and ending `calls f at L1, L2` with the
-lines that make the call; test code comes last. `--depth 2` adds the callers' callers; under
+lines that make the call (the first five, then `… +N more`); test code comes last. `--depth 2` adds the callers' callers; under
 `--max-tokens` the farthest callers are cut first.
 
 #### neighbors

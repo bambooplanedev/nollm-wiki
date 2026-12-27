@@ -868,7 +868,9 @@ farthest functions are cut, and a last
 **Callers** (`Wiki::callers`, `callers`) is the same walk over the
 `calls` edges turned around (`callers_index`, built in `Wiki::load`), one
 level by default, with test code last; each caller line ends with the
-`call_lines` of the call that reached it.
+`call_lines` of the call that reached it, the first 5
+(`SHOWN_CALL_LINES`) and `… +N more`. A cut answer ends by asking for a
+narrower question instead: the MCP schema of `callers` has no `max_tokens`.
 
 ## Extending: add a format extractor
 
