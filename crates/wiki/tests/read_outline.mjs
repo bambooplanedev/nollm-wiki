@@ -1,6 +1,6 @@
 // node read_outline.mjs <extension.ts> <project>: drives the pi extension with made-up read results.
 import assert from "node:assert/strict";
-import { readFileSync, utimesSync } from "node:fs";
+import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const [ext, cwd] = process.argv.slice(2);
@@ -54,7 +54,16 @@ assert.equal(asked({ path: long }, { parentToolCallId: "1" }), undefined);
 assert.equal(asked({ path: "long.rs", offset: 9 }, {}, `${cwd}/src`), undefined); // no wiki there
 assert.equal(asked({ path: `../${long}`, offset: 9 }, {}, `${cwd}/other`), undefined); // outside the project
 
-const later = Date.now() / 1000 + 60;
-utimesSync(`${cwd}/${long}`, later, later);
-assert.equal(read(long), text(long)); // changed since the index
+assert.equal(read("long.rs"), text("long.rs")); // ignored by git: not src/long.rs's outline
+
+fresh();
+const search = "long  src/long.rs  Long\n  src/long.rs:5-7  step_1  pub fn step_1()\n";
+result("mcp__wiki__search", {}, search);
+result("edit", { path: long }, "ok");
+assert.doesNotMatch(read(long), /Listed by wiki search/); // the lines may have moved
+
+fresh();
+writeFileSync(`${cwd}/${long}`, `// new\n${text(long)}`);
+utimesSync(`${cwd}/${long}`, 1e9, 1e9);
+assert.equal(read(long), text(long)); // changed since the index, whatever its mtime says
 console.log("ok");

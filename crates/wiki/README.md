@@ -241,8 +241,8 @@ stderr and exits 0.
   time the model reads a code file of more than 400 lines whole, it gets the file's outline and the
   line ranges its searches listed there; reading the file again gives the text. A read with an
   offset and no limit gives 400 lines and the offset to go on from. Reads with a limit, short files
-  and documents are untouched, as are reads by a script of the model and of a file changed since
-  the index was written; without a wiki every read is as before. It is for models that
+  and documents are untouched, as are reads by a script of the model; a file changed since the
+  index was written gives its text, not an outline; without a wiki every read is as before. It is for models that
   read long files whole, which some do for most of what they take in and others almost never. In a
   small measurement with one 31B model it lowered input tokens and raised the number of calls; it
   has not been measured apart from the rest of the wiki (see `docs/KNOWN_GAPS.md`). Like `--hook`,

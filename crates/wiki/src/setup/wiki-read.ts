@@ -29,9 +29,14 @@ export default function (pi: ExtensionAPI) {
       }
       return;
     }
-    if (event.toolName !== "read" || event.input.limit) return;
+    if (!["read", "edit", "write"].includes(event.toolName)) return;
     const full = path.resolve(ctx.cwd, String(event.input.path));
     const file = path.relative(ctx.cwd, full).split(path.sep).join("/");
+    if (event.toolName !== "read") {
+      found.delete(file); // its lines may have moved
+      return;
+    }
+    if (event.input.limit) return;
     if (!CODE.test(file) || file.startsWith("../") || path.isAbsolute(file)) return;
     let indexed: number;
     try {
@@ -54,7 +59,8 @@ export default function (pi: ExtensionAPI) {
     if (asked.has(file)) return;
     asked.add(file);
     try {
-      if (statSync(full).mtimeMs > indexed) return; // the outline may be older than the file
+      // The outline may be older than the file. ctime: a copy or a move can bring an old mtime along.
+      if (statSync(full).ctimeMs > indexed) return;
       const count = readFileSync(full, "utf8").split("\n").length;
       if (count <= LINES) return;
       const page = execFileSync(
@@ -62,6 +68,8 @@ export default function (pi: ExtensionAPI) {
         ["page", file, "--max-tokens", OUTLINE_TOKENS, "--dir", path.join(ctx.cwd, "<out>")],
         { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] },
       );
+      // For a file it does not know, wiki may answer with another one whose path ends the same.
+      if (!page.split("\n")[1]?.startsWith(`${file}  `)) return;
       if ((page.match(SYMBOL) ?? []).length < 2) return; // nothing to choose from
       const outline = page.replace(/ — pass max_tokens: \d+ for all$/m, "; read on from there with offset and limit");
       const ranges = [...(found.get(file) ?? [])].map(([range, symbol]) => `  ${range}  ${symbol}\n`).join("");

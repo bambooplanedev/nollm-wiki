@@ -2516,7 +2516,9 @@ fn the_read_outline_extension_answers_a_long_read_once() {
             ]
         })
         .collect();
-    fs::write(r.join("src/long.rs"), long).unwrap();
+    fs::write(r.join("src/long.rs"), &long).unwrap();
+    fs::write(r.join("long.rs"), long).unwrap();
+    fs::write(r.join(".gitignore"), "/long.rs\n").unwrap();
     let huge = (0..3000)
         .map(|i| format!("pub fn part_{i}() {{}}\n"))
         .collect::<Vec<_>>()
