@@ -675,6 +675,9 @@ whole word, that line ends `. 4 code files contain it: <path>, <path>, <path>, �
 `tests`, a name only non-test code
 defines gets `<name>: indexed definition in code pages only; use kind "code"` (or the module-name form) and its code definitions, then, unlike
 `code`, the test pages that rank for it under `the test pages below match its words`.
+Without `kind`, or with `tests`, a name that no item has and that is only a test or docs file's or folder's name gets
+`<name>: no indexed definition, only the name of a file or folder. 4 code files contain it: … — grep for it` above that page
+when non-test code files hold it as a whole word.
 Under any kind filter, a name the filter hides but another page defines (a `code:python` or `docs` search for a Rust function)
 (or a page's file stem) gets `<name>: no indexed definition in the kind searched; search without kind`, never `no indexed definition of`
 (with `code` or `code:<lang>`, when non-test code files hold the name as a whole word, that line ends with the same

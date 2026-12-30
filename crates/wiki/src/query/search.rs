@@ -298,6 +298,21 @@ impl Wiki {
             .collect()
     }
 
+    /// The names of a query of names alone that no item defines and no code
+    /// file outside the tests is called, though a test or docs page is.
+    pub fn file_names_only(&self, q: &str, tag: Option<&str>) -> Vec<String> {
+        let (names, only) = Self::query_names(q);
+        names
+            .into_iter()
+            .filter(|n| {
+                only && self.definitions(n, None, tag).is_empty()
+                    && !self.stem_pages(n, None, tag).is_empty()
+                    && self.stem_pages(n, Some(&KindFilter::Code), tag).is_empty()
+            })
+            .map(str::to_string)
+            .collect()
+    }
+
     /// Each of `names` that the source of a code page outside the tests
     /// holds as a whole word, with the paths of all such pages, sorted. Only
     /// `## Body` counts: another section may link the test page of that name.

@@ -265,8 +265,12 @@ struct Answer {
     /// Of `other_only`, those that are only a file's or folder's name there
     /// (`Wiki::stems_only`).
     stems_only: Vec<String>,
-    /// Of `other_only` and `elsewhere` in a `code` search, those the source
-    /// of a code file holds as a word, with the files (`Wiki::held_in_code`).
+    /// Without `kind` or under `tests`, names that are only a test or docs
+    /// file's (`Wiki::file_names_only`) and that code holds.
+    file_names: Vec<String>,
+    /// Of `other_only` and `elsewhere` in a `code` search, and `file_names`,
+    /// those the source of a code file holds as a word, with the files
+    /// (`Wiki::held_in_code`).
     held: Vec<(String, Vec<String>)>,
     /// That kind (`KindFilter::other`).
     other: Option<KindFilter>,
@@ -375,9 +379,15 @@ fn answer(
     let ranked = ranked && missing.len() + kept + elsewhere.len() == name_count;
     let missing = as_typed(missing);
     let elsewhere = as_typed(elsewhere);
-    let held = match other {
-        Some(KindFilter::Tests) => {
+    let mut file_names = Vec::new();
+    let held = match (&other, kind) {
+        (Some(KindFilter::Tests), _) => {
             w.held_in_code(&[as_typed(other_only.clone()), elsewhere.clone()].concat())
+        }
+        (_, None | Some(KindFilter::Tests)) => {
+            let held = w.held_in_code(&w.file_names_only(q, tag));
+            file_names = held.iter().map(|(n, _)| n.clone()).collect();
+            held
         }
         _ => Vec::new(),
     };
@@ -389,6 +399,7 @@ fn answer(
         kept,
         other_only: as_typed(other_only),
         stems_only,
+        file_names,
         held,
         other,
         other_hits,
@@ -425,6 +436,9 @@ pub fn search_text(
             wiki_code::MEMBERS_PER_FILE
         );
     }
+    out += &name_lines(&a.file_names, &a.held, |_| {
+        "no indexed definition, only the name of a file or folder".to_string()
+    });
     if let (false, Some(other)) = (a.other_only.is_empty(), &a.other) {
         let (pages, kind) = kind_words(other);
         out += &name_lines(&a.other_only, &a.held, |n| {

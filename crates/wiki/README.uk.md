@@ -689,6 +689,9 @@ adds one.
 нетестові файли коду, рядок закінчується `. 4 code files contain it: <path>, <path>, <path>, … — grep for it`. З `tests` назва, яку визначає лише
 не тестовий код, отримує `<name>: indexed definition in code pages only; use kind "code"` (або форму для назви модуля) і свої визначення в коді, а далі,
 на відміну від `code`, тестові сторінки, що ранжуються для неї, під рядком `the test pages below match its words`.
+Без `kind` або з `tests` назва, якої не має жодне визначення і яка є лише назвою тестового файлу, файлу документації чи теки, отримує над цією сторінкою
+`<name>: no indexed definition, only the name of a file or folder. 4 code files contain it: … — grep for it`,
+якщо її як ціле слово містять нетестові файли коду.
 З будь-яким фільтром виду назва, яку фільтр ховає, але має інша сторінка (пошук `code:python` чи `docs` за функцією Rust,
 або за назвою файлу сторінки), отримує `<name>: no indexed definition in the kind searched; search without kind`, а не `no indexed definition of`
 (з `code` чи `code:<lang>`, якщо назву як ціле слово містять нетестові файли коду, рядок закінчується тим самим

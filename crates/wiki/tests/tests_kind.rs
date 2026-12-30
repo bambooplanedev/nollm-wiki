@@ -305,6 +305,43 @@ fn a_name_only_tests_have_says_which_code_files_hold_it() {
     }
 }
 
+/// Without `kind`, and under `tests`, a word that is only a file's or
+/// folder's name is no definition either: the answer says which code files
+/// hold it instead of showing that page alone.
+#[test]
+fn a_file_name_found_without_kind_says_which_code_files_hold_it() {
+    let (_d, w) = common::compiled_wiki(&[
+        ("src/a.rs", "pub fn first() {} // paint_layers\n"),
+        ("src/b.rs", "pub fn second() {} // paint_layers\n"),
+        ("src/mixer.rs", "pub fn blend() {} // mixer_notes, mixer\n"),
+        ("tests/paint_layers/mod.rs", "fn draws() {}\n"),
+        ("docs/mixer_notes.md", "# Notes\n\nHello.\n"),
+        ("tests/unheld_flow.rs", "fn flows() {}\n"),
+    ]);
+    let tests = Some(&KindFilter::Tests);
+    let held = "paint_layers: no indexed definition, only the name of a file or folder. 2 code files contain it: src/a.rs, src/b.rs — grep for it\n";
+    for kind in [None, tests] {
+        let t = text(&w, "paint_layers", kind);
+        assert!(t.starts_with(held), "{t}");
+        assert!(t.contains("  tests/paint_layers/mod.rs  "), "{t}");
+        let v = json(&w, "paint_layers", kind);
+        assert_eq!(
+            v[0]["in_code_files"],
+            serde_json::json!([{"name": "paint_layers", "count": 2, "paths": ["src/a.rs", "src/b.rs"]}])
+        );
+        // Nothing in the code holds it: nothing to say.
+        let t = text(&w, "unheld_flow", kind);
+        assert!(!t.contains("only the name of"), "{t}");
+    }
+    let t = text(&w, "mixer_notes", None);
+    assert!(t.starts_with("mixer_notes: no indexed definition, only the name of a file or folder. 1 code file contains it: src/mixer.rs — grep for it\n"), "{t}");
+    // A definition, a code file of that name, and words are answered as before.
+    for q in ["draws", "mixer", "paint_layers first draws of it"] {
+        let t = text(&w, q, None);
+        assert!(!t.contains("only the name of a file"), "{q}: {t}");
+    }
+}
+
 /// A name only a page outside `code` has as its file stem is not absent from
 /// the code: the line counts the files that hold it.
 #[test]

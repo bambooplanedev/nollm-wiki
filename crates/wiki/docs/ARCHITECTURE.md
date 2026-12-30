@@ -776,7 +776,9 @@ matching:
   other way round). Under `code`, `Wiki::held_in_code` looks for the name as
   a whole word in the source of every non-test code page, and a hit adds the
   count and up to three paths, `. 4 code files contain it: … — grep for it`:
-  the name may be a string the task is about. Names with equal facts share
+  the name may be a string the task is about. Without `kind` and under
+  `tests` the same count opens the answer for a name that is only a test or
+  docs file's (`Wiki::file_names_only`). Names with equal facts share
   a line. These lines stand in place of
   `no indexed definition of`; then come those names' definitions there
   (`Wiki::definitions_in`: `lift_names` under that kind, so the same cap and
