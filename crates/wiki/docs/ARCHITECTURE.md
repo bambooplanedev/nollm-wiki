@@ -1093,9 +1093,13 @@ their lines are the file's and test functions are items too, while
 stays `public` only if the stripped pass has it as public too, so a bare
 `pub fn` inside the test module reads private, as `## Exports` has it.
 
-Known gaps: a private `macro_rules!` is not an item (`rust_placement`
-rejects it before visibility is known), nor is a function in a Rust
-`extern` block; a JS/TS method of an exported class, or an exported
+A private `macro_rules!` (`Placement::Nested`), a C/C++ `#define`
+(`extract_cpp::is_macro`, capped apart like enumerators) and the flags of a
+`bitflags!` struct are nested values: found by exact name, in no outline,
+ranking nothing. `extract_rust::bitflags_items` reads the macro's token
+tree, which no query can; the structs in it are ordinary types.
+
+Known gaps: a function in a Rust `extern` block is not an item; a JS/TS method of an exported class, or an exported
 variable, reads `public: false` because no export pattern matches it; an
 object-literal or anonymous-class method is a free `fn`, its owner
 unknown; and the names of one multi-declarator statement share its range.

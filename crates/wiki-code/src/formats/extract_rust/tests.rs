@@ -502,3 +502,50 @@ fn enum_variants_are_nested_values_owned_by_their_enum() {
     let dark = e.items.iter().find(|i| i.name == "Dark").unwrap();
     assert_eq!(dark.doc.as_deref(), Some("The dark one."));
 }
+
+/// A private macro is a nested value: found by its name, no export, in no
+/// outline. One inside a function stays out, as every local item does.
+#[test]
+fn a_private_macro_is_a_nested_value() {
+    let src = "/// Checks one mix.\nmacro_rules! check_mix {\n    ($a:expr) => { $a };\n}\n#[macro_export]\nmacro_rules! shown {\n    () => { 1 };\n}\nfn f() {\n    macro_rules! local { () => { 1 }; }\n}\n";
+    assert_eq!(
+        nested_values("mix.rs", src),
+        ["check_mix  1-4  macro_rules! check_mix"]
+    );
+    let e = crate::extract("mix.rs", src);
+    assert_eq!(e.symbols, ["macro_rules! shown"]);
+    assert_eq!(e.defined, ["shown"]);
+    let doc = e.items.iter().find(|i| i.name == "check_mix").unwrap();
+    assert_eq!(doc.doc.as_deref(), Some("Checks one mix."));
+}
+
+/// `bitflags!` hides its structs in a token tree: each is a type, and each
+/// flag a nested value owned by it, as an enum's variants are.
+#[test]
+fn bitflags_structs_are_types_and_their_flags_nested_values() {
+    let src = "bitflags::bitflags! {\n    /// What a brush can do.\n    #[derive(Clone, Copy)]\n    pub struct Brush: u8 {\n        /// Paints wide.\n        const WIDE = 1 << 0;\n        #[cfg(feature = \"x\")]\n        const FLAT = Self::WIDE.bits() | 2;\n    }\n\n    struct Inner: u32 { const A = 1; }\n}\nbitflags!(\n    impl Tone: u32 {\n        const LOW = 1;\n        const _ = !0;\n    }\n);\nfn f() {\n    bitflags! { struct Local: u8 { const GONE = 1; } }\n}\nother! { struct Not: u8 { const NO = 1; } }\n";
+    let e = crate::extract("brush.rs", src);
+    assert_eq!(
+        item_lines(&e.items)
+            .into_iter()
+            .filter(|l| l.contains(" type "))
+            .collect::<Vec<_>>(),
+        ["2-9 type Brush pub", "11-11 type Inner priv"]
+    );
+    assert_eq!(
+        nested_values("brush.rs", src),
+        [
+            "Brush::WIDE  5-6  const WIDE = 1 << 0",
+            "Brush::FLAT  7-8  const FLAT = Self::WIDE.bits() | 2",
+            "Inner::A  11-11  const A = 1",
+            "Tone::LOW  15-15  const LOW = 1",
+        ]
+    );
+    let brush = e.items.iter().find(|i| i.name == "Brush").unwrap();
+    assert_eq!(brush.signature, "pub struct Brush: u8");
+    assert_eq!(brush.doc.as_deref(), Some("What a brush can do."));
+    let wide = e.items.iter().find(|i| i.name == "WIDE").unwrap();
+    assert_eq!(wide.doc.as_deref(), Some("Paints wide."));
+    assert_eq!(e.symbols, ["pub struct Brush: u8"]);
+    assert_eq!(e.defined, ["Brush"]);
+}

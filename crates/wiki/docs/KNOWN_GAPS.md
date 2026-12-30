@@ -320,8 +320,12 @@ per question is noise-level: treat single results as anecdotes.
 
 ## Extraction
 
-- **Items:** a private `macro_rules!` is not an item, nor is a function in
-  a Rust `extern` block. A JS/TS method of an exported class, or an
+- **Items:** a function in a Rust `extern` block is not an item. A private
+  `macro_rules!`, a C/C++ `#define` and a `bitflags!` flag are found by
+  their exact name only and stand in no outline; a `#define` with neither
+  value nor parameters (an include guard, a switch) is none, and a file
+  with more than 2,000 of them indexes none. What other macros declare
+  (`lazy_static!`, `thread_local!`) is not read. A JS/TS method of an exported class, or an
   exported variable, reads `public: false`. An object-literal or
   anonymous-class method is a free `fn` with no owner. The names of one
   multi-declarator statement share its line range. JS/TS values inside a

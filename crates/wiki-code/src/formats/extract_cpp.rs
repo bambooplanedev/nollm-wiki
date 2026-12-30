@@ -170,6 +170,9 @@ const QUERY: &str = r"
 
 (enumerator name: (identifier) @name) @item
 
+(preproc_def name: (identifier) @name value: (_)) @item
+(preproc_function_def name: (identifier) @name) @item
+
 (preproc_include path: (_) @import)
 ";
 
@@ -186,7 +189,8 @@ pub(crate) fn cpp_spec() -> LangSpec {
         // `OrderBook() = default;` renders whole: `default_method_clause` is
         // not the `body` field, so no cut applies. `declaration` and
         // `field_declaration` also carry their `;`.
-        strip_trailing: &[';'],
+        // A `\` is the line continuation before a macro's body.
+        strip_trailing: &[';', '\\'],
         placement: cpp_placement,
         owner_sep: "::",
         sig_start: cpp_sig_start,
@@ -361,6 +365,10 @@ pub(crate) fn misread_cast<'t>(name: Node<'t>, text: &str) -> Option<Node<'t>> {
 /// and the in-class declaration of the same method both render `OrderBook::apply`
 /// and index under one key.
 fn cpp_placement(def: Node, text: &str) -> Placement {
+    // A macro belongs to no scope, wherever its line stands.
+    if is_macro(def) {
+        return Placement::Scoped(Vec::new());
+    }
     let mut node = def;
     while let Some(parent) = node.parent() {
         if parent.kind() == "compound_statement" {
@@ -522,6 +530,14 @@ pub(crate) fn gtest_names<'a>(def: Node, text: &'a str) -> Option<(&'a str, &'a 
 /// renders whole: each name's item shares the one node, and a cut at the
 /// first `=` would give `b` the signature `int a = 1`.
 pub(crate) fn cpp_shape(def: Node) -> Shape {
+    // `#define NAME value` whole; with parameters, up to its body.
+    if is_macro(def) {
+        let body = def.child_by_field_name("value");
+        return Shape {
+            cut: body.filter(|_| def.kind() == "preproc_function_def"),
+            ..default_shape(def)
+        };
+    }
     let declarator = hidden_declarator(def).or(def.child_by_field_name("declarator"));
     // Only a declaration of data alone: a function it also declares (a
     // constructor an `#if` split parses so) keeps the default shape, and
@@ -717,6 +733,11 @@ pub(crate) fn is_data_declarator(d: Node) -> bool {
         && d.child_by_field_name("declarator")
             .is_some_and(|p| p.kind() == "parenthesized_declarator");
     !is_function_declarator(d) || pointer
+}
+
+/// A `#define`, with parameters or without.
+pub(crate) fn is_macro(def: Node) -> bool {
+    matches!(def.kind(), "preproc_def" | "preproc_function_def")
 }
 
 /// True when `name` names a data member of `def`: the declarator holding it

@@ -68,8 +68,9 @@ pub struct CodeItem {
     /// Whether the item is part of the page's export surface (`symbols`).
     pub public: bool,
     /// A Python function defined directly in another function's body, a
-    /// shell file's top-level `NAME=` or a C/C++ data member (both a `Value`,
-    /// matched by exact name only): found by `search` only, never in an
+    /// shell file's top-level `NAME=`, a C/C++ data member or `#define`, an
+    /// enum's value, a `bitflags!` flag or a private `macro_rules!` (each a
+    /// `Value`, matched by exact name only): found by `search` only, never in an
     /// outline, the exports or the call graph.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nested: bool,

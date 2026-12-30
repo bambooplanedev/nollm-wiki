@@ -654,9 +654,11 @@ fn extract_code(ext: &str, text: &str, pre_parsed: Option<Tree>) -> Option<CodeI
     // C/C++ data member declarators seen; past `MEMBERS_PER_FILE` none is
     // built, since none will be kept.
     let mut members = 0;
-    // Enumerators, counted apart, and their items' keys.
+    // Enumerators and C/C++ macros, each counted apart, and their items' keys.
     let mut enumerators = 0;
     let mut enumerator_keys = BTreeSet::new();
+    let mut macros = 0;
+    let mut macro_keys = BTreeSet::new();
     for (source, t) in sources.iter().enumerate() {
         let text = t.text();
         let mut cursor = QueryCursor::new();
@@ -673,6 +675,16 @@ fn extract_code(ext: &str, text: &str, pre_parsed: Option<Tree>) -> Option<CodeI
                 enumerators += 1;
                 enumerator_keys.insert(n.start_byte());
                 if enumerators > MEMBERS_PER_FILE {
+                    continue;
+                }
+            }
+            if let Some(n) = parts
+                .name
+                .filter(|_| parts.item.is_some_and(super::extract_cpp::is_macro))
+            {
+                macros += 1;
+                macro_keys.insert(n.start_byte());
+                if macros > MEMBERS_PER_FILE {
                     continue;
                 }
             }
@@ -742,26 +754,43 @@ fn extract_code(ext: &str, text: &str, pre_parsed: Option<Tree>) -> Option<CodeI
             merge_item(&mut items, item);
         }
     }
-    // Data members (C/C++ only) and enum values are nested values; each
+    // Data members, macros (C/C++ only) and enum values are nested values; each
     // kind past the cap keeps none.
     let members = if spec.lang_name == "cpp" { members } else { 0 };
     let over = |n: usize| n > MEMBERS_PER_FILE;
-    if over(members) || over(enumerators) {
+    if over(members) || over(enumerators) || over(macros) {
         items.retain(|key, (i, _)| {
             let counted = if enumerator_keys.contains(key) {
                 enumerators
+            } else if macro_keys.contains(key) {
+                macros
             } else {
                 members
             };
             !(i.nested && i.kind == CodeItemKind::Value && over(counted))
         });
     }
-    let members_unindexed = [members, enumerators]
+    let members_unindexed = [members, enumerators, macros]
         .into_iter()
         .filter(|&n| over(n))
         .sum();
     let (mut items, mut defs): (Vec<CodeItem>, Vec<Option<Def>>) = items.into_values().unzip();
     sort_items(&mut items, &mut defs);
+    if spec.lang_name == "rust" {
+        for (item, range) in super::extract_rust::bitflags_items(tree.root_node(), text) {
+            if item.public {
+                let (n, sig) = (item.name.clone(), item.signature.clone());
+                collected.push((n.clone(), ItemKind::FreeDef, n, sig));
+            }
+            items.push(item);
+            defs.push(Some(Def {
+                source: main,
+                start_byte: range.start,
+                end_byte: range.end,
+            }));
+        }
+        sort_items(&mut items, &mut defs);
+    }
     if spec.lang_name == "shell" && tree.root_node().has_error() {
         let missed = super::extract_shell::missed_functions(text, &items);
         for it in &missed {
@@ -838,6 +867,17 @@ fn extract_code(ext: &str, text: &str, pre_parsed: Option<Tree>) -> Option<CodeI
         defs,
         members_unindexed,
     })
+}
+
+/// Source text as a signature on one line, within the budget every signature has.
+pub(crate) fn one_line_signature(source: &str) -> String {
+    signature::bounded(source.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Sets an item's `doc` and `doc_text` from its raw doc.
+pub(crate) fn set_doc(item: &mut CodeItem, raw: &str) {
+    item.doc = item_doc_line(raw);
+    item.doc_text = item_doc_text(raw, item.doc.as_deref());
 }
 
 /// Items in (start line, end line, name) order, each def kept with its item.
@@ -945,9 +985,11 @@ fn code_item<'t>(
         .child_by_field_name("declaration")
         .filter(|_| def.kind() == "export_statement")
         .unwrap_or(def);
-    // A C/C++ data member or an enum's value: a value `search` finds by its
-    // exact name only.
+    // A C/C++ data member, an enum's value, a `#define` or a private Rust
+    // macro: a value `search` finds by its exact name only.
     let member = is_enum_value(def)
+        || super::extract_cpp::is_macro(def)
+        || (def.kind() == "macro_definition" && !public)
         || (spec.lang_name == "cpp" && super::extract_cpp::names_data_member(def, name));
     // An error after a data member's name means the grammar misread it:
     // `int Box::* pm;` names `Box`, `int *RESTRICT slots;` names `RESTRICT`.
@@ -1085,7 +1127,7 @@ fn code_item<'t>(
         signature,
         start_line: first.start_position().row + 1,
         end_line: last_row(top) + 1,
-        doc: raw_doc.as_deref().and_then(item_doc_line),
+        doc: None,
         doc_text: None,
         public: public && !member,
         twin: None,
@@ -1116,9 +1158,9 @@ fn code_item<'t>(
             _ => None,
         },
     };
-    item.doc_text = raw_doc
-        .as_deref()
-        .and_then(|r| item_doc_text(r, item.doc.as_deref()));
+    if let Some(raw) = &raw_doc {
+        set_doc(&mut item, raw);
+    }
     if let Some((suite, test)) = (spec.lang_name == "cpp")
         .then(|| super::extract_cpp::gtest_names(def, text))
         .flatten()

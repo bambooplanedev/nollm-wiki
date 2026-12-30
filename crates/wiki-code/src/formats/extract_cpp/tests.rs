@@ -1260,6 +1260,7 @@ fn misread_macros_and_attributes_in_an_enum() {
     assert_eq!(
         members("gen.h", src),
         vec![
+            m("ENTRY", "1-1", "#define ENTRY(x)"),
             m("Mixed::M_A", "8-8", "M_A = 1 << 2"),
             m("Mixed::M_B", "10-10", "M_B"),
             m("Mixed::M_C", "12-12", "M_C = M_A | 4"),
@@ -1556,4 +1557,63 @@ fn an_unchanged_copy_is_not_parsed_again() {
     );
     assert!(logged > 0);
     assert!(chosen);
+}
+
+/// `name  start-end  signature` of every nested value.
+fn macros_of(src: &str) -> Vec<String> {
+    let e = crate::extract("mix.h", src);
+    assert!(e.symbols.iter().all(|s| !s.contains("#define")));
+    e.items
+        .iter()
+        .filter(|i| i.nested)
+        .map(|i| {
+            assert!(i.owner.is_none() && !i.public);
+            format!(
+                "{}  {}-{}  {}",
+                i.name, i.start_line, i.end_line, i.signature
+            )
+        })
+        .collect()
+}
+
+/// A `#define` with a value or parameters is a nested value, on every branch
+/// of an `#if`; an include guard or a bare switch defines nothing to read.
+#[test]
+fn a_define_is_a_nested_value() {
+    let src = "#ifndef MIX_H\n#define MIX_H\n/// Moves a file.\n#ifdef _WIN32\n#define RENAME rename_utf8\n#else\n#define RENAME rename\n#endif\n#define CLAMP(a, b) \\\n  do { pour(a); \\\n  } while (b)\n#define SWITCH\n#define EMPTY(x)\nint mix(int a);\nstruct Can {\n#define CAN_MAX 8\n  int n_;\n};\n#endif\n";
+    assert_eq!(
+        macros_of(&src.replace("  int n_;\n", "\n")),
+        [
+            "RENAME  5-5  #define RENAME rename_utf8",
+            "RENAME  7-7  #define RENAME rename",
+            "CLAMP  9-11  #define CLAMP(a, b)",
+            "EMPTY  13-13  #define EMPTY(x)",
+            "CAN_MAX  16-16  #define CAN_MAX 8",
+        ]
+    );
+}
+
+/// Macros have their own cap, as enumerators do.
+#[test]
+fn a_file_past_the_macro_cap_indexes_none_of_its_macros() {
+    let cap = crate::formats::code::MEMBERS_PER_FILE;
+    let header = |n: usize| {
+        let defines = (0..n)
+            .map(|k| format!("#define REG_{k} {k}\n"))
+            .collect::<Vec<_>>()
+            .concat();
+        format!("struct Holder {{ int held_; }};\n{defines}")
+    };
+    let at = crate::extract("regs.h", &header(cap));
+    assert_eq!(at.items.iter().filter(|i| i.nested).count(), cap + 1);
+    assert_eq!(at.members_unindexed, 0);
+    let past = crate::extract("regs.h", &header(cap + 1));
+    let nested: Vec<&str> = past
+        .items
+        .iter()
+        .filter(|i| i.nested)
+        .map(|i| i.name.as_str())
+        .collect();
+    assert_eq!(nested, ["held_"]);
+    assert_eq!(past.members_unindexed, cap + 1);
 }
