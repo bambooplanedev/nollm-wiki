@@ -145,6 +145,7 @@ pub fn search_lines(hits: &[Hit]) -> String {
         .flat_map(|h| &h.symbols)
         .map(|s| (&s.path, s.start_line, s.end_line))
         .collect();
+    let mut tested = std::collections::HashSet::new();
     for h in hits {
         if h.memory {
             let said = h.summary.as_deref().filter(|s| !s.trim().is_empty());
@@ -205,7 +206,7 @@ pub fn search_lines(hits: &[Hit]) -> String {
                 };
                 let line = format!("    called in tests: {}{more}\n", named.join("; "));
                 // A declaration and its definition have the same callers.
-                if !out.contains(&line) {
+                if tested.insert((&s.name, line.clone())) {
                     out.push_str(&line);
                 }
             }
@@ -378,7 +379,7 @@ fn answer(
     let ranked = !missing.is_empty() || kept > 0 || !elsewhere.is_empty();
     let ranked = ranked && missing.len() + kept + elsewhere.len() == name_count;
     let missing = as_typed(missing);
-    let elsewhere = as_typed(elsewhere);
+    let mut elsewhere = as_typed(elsewhere);
     let mut file_names = Vec::new();
     let held = match (&other, kind) {
         (Some(KindFilter::Tests), _) => {
@@ -387,6 +388,8 @@ fn answer(
         (_, None | Some(KindFilter::Tests)) => {
             let held = w.held_in_code(&w.file_names_only(q, tag));
             file_names = held.iter().map(|(n, _)| n.clone()).collect();
+            // One line a name: no kind has more than the file of that name.
+            elsewhere.retain(|n| !file_names.contains(n));
             held
         }
         _ => Vec::new(),

@@ -1,6 +1,6 @@
 // node read_outline.mjs <extension.ts> <project>: drives the pi extension with made-up read results.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, utimesSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const [ext, cwd] = process.argv.slice(2);
@@ -43,4 +43,18 @@ fresh();
   );
   assert.equal(r, undefined); // no wiki there: the read as it was
 }
+fresh();
+assert.equal(read("src/regs.h"), text("src/regs.h")); // macros stand in no outline: the text
+assert.match(read("src/huge.rs"), /more items from line \d+; read on from there with offset and limit/);
+const asked = (input, extra, where = cwd) =>
+  handler({ toolName: "read", input, content: [{ type: "text", text: rest }], isError: false, ...extra }, { cwd: where });
+assert.ok(asked({ path: long, offset: 9 }, {}));
+assert.equal(asked({ path: long, offset: 9 }, { parentToolCallId: "1" }), undefined); // a script's read
+assert.equal(asked({ path: long }, { parentToolCallId: "1" }), undefined);
+assert.equal(asked({ path: "long.rs", offset: 9 }, {}, `${cwd}/src`), undefined); // no wiki there
+assert.equal(asked({ path: `../${long}`, offset: 9 }, {}, `${cwd}/other`), undefined); // outside the project
+
+const later = Date.now() / 1000 + 60;
+utimesSync(`${cwd}/${long}`, later, later);
+assert.equal(read(long), text(long)); // changed since the index
 console.log("ok");

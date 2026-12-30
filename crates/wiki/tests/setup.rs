@@ -2476,6 +2476,9 @@ fn setup_read_outline_is_off_by_default_and_undone_exactly() {
     fs::write(r.join(PI_READ_EXT), format!("{text}// mine\n")).unwrap();
     let a = f.setup(&args).success();
     assert!(out(&a).contains("left .pi/extensions/wiki-read/index.ts as it is"));
+    // As with the prompt hook, `--remove` that leaves something is no success.
+    let a = f.setup(&[&args[..], &["--remove"]].concat()).failure();
+    assert!(out(&a).contains("skipped .pi/extensions/wiki-read/index.ts"));
     assert!(r.join(PI_READ_EXT).exists());
 }
 
@@ -2514,6 +2517,19 @@ fn the_read_outline_extension_answers_a_long_read_once() {
         })
         .collect();
     fs::write(r.join("src/long.rs"), long).unwrap();
+    let huge = (0..3000)
+        .map(|i| format!("pub fn part_{i}() {{}}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    fs::write(r.join("src/huge.rs"), huge).unwrap();
+    let regs = (0..900)
+        .map(|i| format!("#define REG_{i} {i}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    fs::write(r.join("src/regs.h"), regs).unwrap();
+    // A folder with a wiki of its own, beside `src`.
+    fs::create_dir_all(r.join("other/.nollm-wiki")).unwrap();
+    fs::write(r.join("other/.nollm-wiki/items.json"), "").unwrap();
     fs::write(r.join("notes.md"), "a line of notes\n".repeat(900)).unwrap();
     // The launch form, so the extension finds this build without PATH.
     f.run(

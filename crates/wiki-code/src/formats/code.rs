@@ -770,14 +770,20 @@ fn extract_code(ext: &str, text: &str, pre_parsed: Option<Tree>) -> Option<CodeI
             !(i.nested && i.kind == CodeItemKind::Value && over(counted))
         });
     }
-    let members_unindexed = [members, enumerators, macros]
+    let mut members_unindexed = [members, enumerators, macros]
         .into_iter()
         .filter(|&n| over(n))
         .sum();
     let (mut items, mut defs): (Vec<CodeItem>, Vec<Option<Def>>) = items.into_values().unzip();
     sort_items(&mut items, &mut defs);
     if spec.lang_name == "rust" {
-        for (item, range) in super::extract_rust::bitflags_items(tree.root_node(), text) {
+        let mut found = super::extract_rust::bitflags_items(tree.root_node(), text);
+        let flags = found.iter().filter(|(i, _)| i.nested).count();
+        if over(flags) {
+            found.retain(|(i, _)| !i.nested);
+            members_unindexed += flags;
+        }
+        for (item, range) in found {
             if item.public {
                 let (n, sig) = (item.name.clone(), item.signature.clone());
                 collected.push((n.clone(), ItemKind::FreeDef, n, sig));

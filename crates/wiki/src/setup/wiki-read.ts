@@ -1,14 +1,16 @@
 // Answers the first whole read of a long code file with its wiki outline (installed by wiki setup --read-outline).
 // Asked for the same file again, it gives the text. A read with an offset and no limit gives LINES lines;
-// a read with a limit is never touched. Any failure leaves the read as it was.
+// a read with a limit is never touched. Without a wiki, or on any failure, the read stays as it was.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const LINES = 400;
 const OUTLINE_TOKENS = "4000";
 const CODE = /\.(<ext>)$/;
+// A symbol line of an outline.
+const SYMBOL = /^\s*\d+-\d+  /gm;
 // A symbol line of a wiki search answer.
 const RANGE = /^\s+(?:also defined: )?([\w./+@-]+\.\w+):(\d+)-(\d+)  (.*)$/gm;
 
@@ -17,7 +19,8 @@ export default function (pi: ExtensionAPI) {
   const found = new Map<string, Map<string, string>>(); // file -> line range -> symbol, from searches
 
   pi.on("tool_result", (event, ctx) => {
-    if (event.isError || event.content.some((c) => c.type !== "text")) return;
+    // A read by a script of the model (`parentToolCallId`) is data, not something to look at.
+    if (event.isError || event.parentToolCallId || event.content.some((c) => c.type !== "text")) return;
     const text = event.content.map((c) => (c.type === "text" ? c.text : "")).join("");
     if (/wiki.*search$/.test(event.toolName)) {
       for (const [, file, from, to, symbol] of text.matchAll(RANGE)) {
@@ -29,7 +32,13 @@ export default function (pi: ExtensionAPI) {
     if (event.toolName !== "read" || event.input.limit) return;
     const full = path.resolve(ctx.cwd, String(event.input.path));
     const file = path.relative(ctx.cwd, full).split(path.sep).join("/");
-    if (!CODE.test(file)) return;
+    if (!CODE.test(file) || file.startsWith("../") || path.isAbsolute(file)) return;
+    let indexed: number;
+    try {
+      indexed = statSync(path.join(ctx.cwd, "<out>", "items.json")).mtimeMs;
+    } catch {
+      return;
+    }
     const answer = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 
     const offset = Number(event.input.offset ?? 0);
@@ -45,14 +54,16 @@ export default function (pi: ExtensionAPI) {
     if (asked.has(file)) return;
     asked.add(file);
     try {
+      if (statSync(full).mtimeMs > indexed) return; // the outline may be older than the file
       const count = readFileSync(full, "utf8").split("\n").length;
       if (count <= LINES) return;
-      const outline = execFileSync(
+      const page = execFileSync(
         "<cmd>",
         ["page", file, "--max-tokens", OUTLINE_TOKENS, "--dir", path.join(ctx.cwd, "<out>")],
         { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] },
       );
-      if (!outline.trim()) return;
+      if ((page.match(SYMBOL) ?? []).length < 2) return; // nothing to choose from
+      const outline = page.replace(/ — pass max_tokens: \d+ for all$/m, "; read on from there with offset and limit");
       const ranges = [...(found.get(file) ?? [])].map(([range, symbol]) => `  ${range}  ${symbol}\n`).join("");
       const out =
         `[wiki: outline] ${file} has ${count} lines, so here is its outline. Read the lines you need with ` +

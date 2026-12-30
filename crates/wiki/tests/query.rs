@@ -3064,6 +3064,23 @@ fn a_declaration_and_its_definition_name_their_tests_once() {
     assert_eq!(out.matches("called in tests:").count(), 1, "{out}");
 }
 
+#[test]
+fn two_functions_with_the_same_tests_each_name_them() {
+    let (_d, w) = code_fixture(&[
+        ("src/a.rs", "pub fn run_step() {}\npub fn stop_step() {}\n"),
+        (
+            "tests/s.rs",
+            "#[test]\nfn both_steps() { run_step(); stop_step(); }\n",
+        ),
+    ]);
+    let out = wiki::serve::search_lines(&w.search("run_step stop_step", None, 10));
+    assert_eq!(
+        out.matches("called in tests: tests/s.rs").count(),
+        2,
+        "{out}"
+    );
+}
+
 /// `N` of a `callers` answer one level up: `callers of … — N functions`.
 fn callers_count(w: &Wiki, id: &str, name: &str) -> usize {
     let out = w.callers(id, name, Some(1), None).unwrap();

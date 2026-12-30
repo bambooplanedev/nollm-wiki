@@ -824,13 +824,19 @@ fn read_outline(
     let own: Vec<String> = cmds.iter().map(|c| pi_extension(PI_READ, c)).collect();
     let own: Vec<&str> = own.iter().map(String::as_str).collect();
     let what = format!("{PI_READ_FILE} read outline for pi");
-    if opts.read_outline && !opts.remove {
-        if r.file_item(root, PI_READ_FILE, &what, || edit::write_file(&path, &own))? {
+    if opts.read_outline || opts.remove {
+        let change = || {
+            if opts.remove {
+                edit::remove_file(root, &path, &own)
+            } else {
+                edit::write_file(&path, &own)
+            }
+        };
+        if r.file_item(root, PI_READ_FILE, &what, change)? {
             ignore.push("/.pi/extensions/wiki-read/".into());
         }
     } else if path.exists() && !(r.guard_tracked && tracked(root, PI_READ_FILE)) {
         match edit::remove_file(root, &path, &own) {
-            Ok(Outcome::Done) if opts.remove => r.line(&format!("removed {what}"))?,
             Ok(Outcome::Done) => r.line(&format!(
                 "removed {what}: it is off by default; run setup again with --read-outline to keep it"
             ))?,

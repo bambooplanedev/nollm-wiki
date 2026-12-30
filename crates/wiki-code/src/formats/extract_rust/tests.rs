@@ -549,3 +549,20 @@ fn bitflags_structs_are_types_and_their_flags_nested_values() {
     assert_eq!(e.symbols, ["pub struct Brush: u8"]);
     assert_eq!(e.defined, ["Brush"]);
 }
+
+/// Flags have a cap of their own, as enum values do; the struct stays.
+#[test]
+fn a_file_past_the_flag_cap_indexes_none_of_its_flags() {
+    let cap = crate::formats::code::MEMBERS_PER_FILE;
+    let file = |n: usize| {
+        let flags: Vec<String> = (0..n).map(|k| format!("const F{k} = {k};\n")).collect();
+        format!(
+            "bitflags! {{\n pub struct Brush: u64 {{\n{}}}\n}}\n",
+            flags.concat()
+        )
+    };
+    let at = crate::extract("brush.rs", &file(cap));
+    assert_eq!((at.items.len(), at.members_unindexed), (cap + 1, 0));
+    let past = crate::extract("brush.rs", &file(cap + 1));
+    assert_eq!((past.items.len(), past.members_unindexed), (1, cap + 1));
+}

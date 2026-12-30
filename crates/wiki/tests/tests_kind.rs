@@ -698,3 +698,17 @@ fn pages_for_names_outside_the_kind_are_labelled_word_matches() {
     );
     assert!(!t.contains("defined"), "{t}");
 }
+
+/// A docs file is named after a word the code holds and no index entry has:
+/// under `tests` it gets the file line alone, no advice to drop the kind.
+#[test]
+fn a_docs_file_name_gets_one_line_under_tests() {
+    let (_d, w) = common::compiled_wiki(&[
+        ("src/regs.h", "#define REG_7\nint read_reg(int n);\n"),
+        ("docs/REG_7.md", "# Register 7\n\nHello.\n"),
+        ("tests/flow.rs", "fn flows() {}\n"),
+    ]);
+    let t = text(&w, "REG_7", Some(&KindFilter::Tests));
+    assert!(t.starts_with("REG_7: no indexed definition, only the name of a file or folder. 1 code file contains it: src/regs.h"), "{t}");
+    assert_eq!(t.matches("no indexed definition").count(), 1, "{t}");
+}
