@@ -216,7 +216,7 @@ errors: <modules>` і виходить з кодом першого модуля
 
 ```json
 {
-  "version": "0.10.0",
+  "version": "0.10.1",
   "modules": [
     {
       "name": "wiki",
@@ -225,13 +225,13 @@ errors: <modules>` і виходить з кодом першого модуля
       "requires": [],
       "options": [{ "name": "memory", "default": true }],
       "archives": {
-        "aarch64-apple-darwin": { "file": "wiki-v0.10.0-aarch64-apple-darwin.tar.gz", "sha256": "…" }
+        "aarch64-apple-darwin": { "file": "wiki-v0.10.1-aarch64-apple-darwin.tar.gz", "sha256": "…" }
       }
     }
   ],
   "nollm-wiki-install": {
     "archives": {
-      "aarch64-apple-darwin": { "file": "nollm-wiki-install-v0.10.0-aarch64-apple-darwin.tar.gz", "sha256": "…" }
+      "aarch64-apple-darwin": { "file": "nollm-wiki-install-v0.10.1-aarch64-apple-darwin.tar.gz", "sha256": "…" }
     }
   }
 }
