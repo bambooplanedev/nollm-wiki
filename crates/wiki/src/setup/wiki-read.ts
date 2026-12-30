@@ -7,6 +7,7 @@ import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const LINES = 400;
+const IMPORTS = /^imports:\n(?:  .*\n)+/m;
 const OUTLINE_TOKENS = "4000";
 const CODE = /\.(<ext>)$/;
 // A symbol line of an outline.
@@ -46,20 +47,26 @@ export default function (pi: ExtensionAPI) {
     try {
       // The outline may be older than the file. ctime: a copy or a move can bring an old mtime along.
       if (statSync(full).ctimeMs > indexed) return;
-      const count = readFileSync(full, "utf8").split("\n").length;
-      if (count <= LINES) return;
-      const page = execFileSync(
-        "<cmd>",
-        ["page", file, "--max-tokens", OUTLINE_TOKENS, "--dir", path.join(ctx.cwd, "<out>")],
-        { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] },
-      );
+      const lines = readFileSync(full, "utf8").split("\n");
+      if (lines.length <= LINES) return;
+      const wiki = (tokens: string) =>
+        execFileSync("<cmd>", ["page", file, "--max-tokens", tokens, "--dir", path.join(ctx.cwd, "<out>")], {
+          encoding: "utf8",
+          maxBuffer: 1 << 26,
+          timeout: 5000,
+          stdio: ["ignore", "pipe", "ignore"],
+        });
+      const page = wiki(OUTLINE_TOKENS);
       // For a file it does not know, wiki may answer with another one whose path ends the same.
       if (!page.split("\n")[1]?.startsWith(`${file}  `)) return;
       if ((page.match(SYMBOL) ?? []).length < 2) return; // nothing to choose from
+      // A large file's outline drops its imports, and without them an edit uses names the file lacks.
+      const imports = IMPORTS.test(page) ? "" : (IMPORTS.exec(wiki("100000000"))?.[0] ?? "");
       const outline = page.replace(/ — pass max_tokens: \d+ for all$/m, "; read on from there with offset and limit");
       const out =
-        `[wiki: outline] ${file} has ${count} lines, so here is its outline. Read the lines you need with ` +
+        `[wiki: outline] ${file} has ${lines.length} lines, so here is its outline. Read the lines you need with ` +
         `offset and limit; read the file again without them to get the text.\n` +
+        imports +
         outline;
       if (out.length < text.length * 0.7) return answer(out);
     } catch {

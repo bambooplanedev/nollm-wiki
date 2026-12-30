@@ -62,7 +62,10 @@ per question is noise-level: treat single results as anecdotes.
   earlier runs whole reads of files over 400 lines were 58% of what that
   model took in, 13% and 2% for two others, so it is off by default. The
   400 lines and the 4,000-token outline were not tuned. The measured version
-  also repeated the line ranges the searches had listed; that is dropped. Claude Code, Codex
+  also repeated the line ranges the searches had listed; that is dropped. An
+  outline too large to list the imports now comes with them all
+  the same; in the measured version one run used a type such a file does not
+  import. Claude Code, Codex
   and Cursor have no counterpart.
 - **The hook trades tools for hints.** With the prompt hook the agent
   reads the injected lines and almost never calls a tool, so a wrong hint

@@ -17,7 +17,8 @@ const long = "src/long.rs";
 
 fresh();
 const outline = read(long);
-assert.match(outline, /^\[wiki: outline\] src\/long\.rs has \d+ lines/);
+assert.match(outline, /^\[wiki: outline\] src\/long\.rs has \d+ lines, so here is its outline\./);
+assert.match(outline, /\nimports:\n  std::fmt\n/);
 assert.match(outline, /pub fn step_9\b/);
 assert.equal(read(long), text(long)); // asked again: the text
 assert.equal(read("src/lib.rs"), text("src/lib.rs")); // short
@@ -43,7 +44,11 @@ fresh();
 }
 fresh();
 assert.equal(read("src/regs.h"), text("src/regs.h")); // macros stand in no outline: the text
-assert.match(read("src/huge.rs"), /more items from line \d+; read on from there with offset and limit/);
+const huge = read("src/huge.rs");
+// Too large to list its imports: they come all the same, those below the first symbol too.
+assert.match(huge, /to get the text\.\nimports:\n(  crate::deep::name_\d+\n){100}  std::fmt\n# /);
+assert.match(huge, /dropped: 101 imports/);
+assert.match(huge, /more items from line \d+; read on from there with offset and limit/);
 const asked = (input, extra, where = cwd) =>
   handler({ toolName: "read", input, content: [{ type: "text", text: rest }], isError: false, ...extra }, { cwd: where });
 assert.ok(asked({ path: long, offset: 9 }, {}));

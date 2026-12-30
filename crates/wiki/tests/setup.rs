@@ -2458,7 +2458,7 @@ fn setup_read_outline_is_off_by_default_and_undone_exactly() {
     assert!(!r.join(PI_READ_EXT).exists());
     f.setup(&on).success();
     let text = read(&r.join(PI_READ_EXT));
-    assert!(text.contains("\"wiki\",\n"), "{text}");
+    assert!(text.contains("execFileSync(\"wiki\", ["), "{text}");
     assert!(!text.contains("<cmd>") && !text.contains("<out>") && !text.contains("<ext>"));
     let ex = read(&r.join(".git/info/exclude"));
     assert!(ex.lines().any(|x| x == "/.pi/extensions/wiki-read/"));
@@ -2507,7 +2507,7 @@ fn the_read_outline_extension_answers_a_long_read_once() {
     }
     let f = fixture(true, true);
     let r = f.root();
-    let long: String = (0..200)
+    let steps: String = (0..200)
         .flat_map(|i| {
             [
                 format!("/// Step {i} of the long file.\n"),
@@ -2515,6 +2515,7 @@ fn the_read_outline_extension_answers_a_long_read_once() {
             ]
         })
         .collect();
+    let long = format!("use std::fmt;\n\n{steps}");
     fs::write(r.join("src/long.rs"), &long).unwrap();
     fs::write(r.join("long.rs"), long).unwrap();
     fs::write(r.join(".gitignore"), "/long.rs\n").unwrap();
@@ -2522,7 +2523,15 @@ fn the_read_outline_extension_answers_a_long_read_once() {
         .map(|i| format!("pub fn part_{i}() {{}}\n"))
         .collect::<Vec<_>>()
         .concat();
-    fs::write(r.join("src/huge.rs"), huge).unwrap();
+    let deep = (0..100)
+        .map(|i| format!("use crate::deep::name_{i};\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    fs::write(
+        r.join("src/huge.rs"),
+        format!("use std::fmt;\n{huge}{deep}"),
+    )
+    .unwrap();
     let regs = (0..900)
         .map(|i| format!("#define REG_{i} {i}\n"))
         .collect::<Vec<_>>()

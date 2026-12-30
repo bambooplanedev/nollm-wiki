@@ -238,14 +238,14 @@ stderr and exits 0.
   run. Re-run setup with `--hook` to keep it: setup does not remember the choice. A run
   limited to some agents (`--agent claude`) leaves the other agents' hook as it is.
 - `--read-outline` (pi only, off by default) writes `.pi/extensions/wiki-read/index.ts`. The first
-  time the model reads a code file of more than 400 lines whole, it gets the file's outline; reading
-  the file again gives the text. A read with an offset and no limit gives 400 lines and the offset
-  to go on from. Reads with a limit, short files and documents are untouched, as are reads by a
-  script of the model; a file changed since the index was written gives its text, not an outline;
-  without a wiki every read is as before. It is for models that read long files whole, which some do
-  for most of what they take in and others almost never. What was measured is in
-  `docs/KNOWN_GAPS.md`. Like `--hook`, the choice is not remembered: a run without it removes the
-  extension.
+  time the model reads a code file of more than 400 lines whole, it gets the file's outline, always
+  with all its imports; reading the file again gives the text. A read with an offset and no limit
+  gives 400 lines and the offset to go on from. Reads with a limit, short files and documents are
+  untouched, as are reads by a script of the model; a file changed since the index was written gives
+  its text, not an outline; without a wiki every read is as before. It is for models that read long
+  files whole, which some do for most of what they take in and others almost never. What was
+  measured is in `docs/KNOWN_GAPS.md`. Like `--hook`, the choice is not remembered: a run without it
+  removes the extension.
 - `--remove` deletes exactly what setup wrote, hooks included, and Codex's block only when it is
   exactly the one setup wrote (the file goes with it when nothing else is left in it, and `.codex/`
   after it). Ignore lines, `.nollm-wiki/` and memory notes stay.
