@@ -228,7 +228,8 @@ fn a_name_only_code_defines_is_not_missing_under_tests() {
     let (pointer, ranked) = t
         .split_once("\nthe test pages below match its words\n")
         .expect(&t);
-    assert!(!pointer.contains("tests/"), "{t}");
+    // No test page is a hit there; the line naming the callers in tests may be.
+    assert!(!pointer.contains("\n  tests/"), "{t}");
     assert!(ranked.contains("  tests/ledger_flow.rs  "), "{t}");
     assert!(!ranked.contains("src/"), "{t}");
     // Another name keeps its own answer.

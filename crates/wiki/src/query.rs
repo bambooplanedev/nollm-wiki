@@ -287,6 +287,8 @@ pub struct SymbolLine {
     /// How many functions call it, as `callers` lists them one level up;
     /// set on a function's line in a query of names alone, when any does.
     pub called_by: Option<usize>,
+    /// Of those, the ones in test code, when the function is not.
+    pub tests: Vec<Caller>,
     /// On the last line shown for a queried name: the definitions of that
     /// name `DEFINITIONS_PER_NAME` left out.
     pub hidden: Option<Hidden>,

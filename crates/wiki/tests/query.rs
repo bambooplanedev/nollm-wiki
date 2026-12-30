@@ -844,6 +844,7 @@ fn search_lines_keeps_one_line_per_hit_and_symbol() {
             nested: false,
             also: None,
             called_by: None,
+            tests: Vec::new(),
             hidden: None,
         }],
     };
@@ -2998,6 +2999,71 @@ fn word_and_mixed_queries_get_no_note() {
     }
 }
 
+/// `run_step`, called by one function and by `n` tests of `tests/steps.rs`.
+fn tested_fixture(n: usize) -> (tempfile::TempDir, Wiki) {
+    let tests: Vec<String> = (1..=n)
+        .map(|k| format!("#[test]\nfn step_{k}() {{ run_step(); }}\n"))
+        .collect();
+    code_fixture(&[
+        (
+            "src/a.rs",
+            "pub fn run_step() {}\npub fn call_one() { run_step(); }\npub fn lone_step() {}\n",
+        ),
+        ("tests/steps.rs", &tests.concat()),
+    ])
+}
+
+#[test]
+fn a_name_query_names_the_tests_that_call_a_function() {
+    let (_d, w) = tested_fixture(2);
+    let out = wiki::serve::search_lines(&w.search("run_step", None, 10));
+    assert!(
+        out.contains(
+            "[called by 3: `callers`]\n    called in tests: tests/steps.rs:1-2  step_1; tests/steps.rs:3-4  step_2\n"
+        ),
+        "{out}"
+    );
+    // Neither a function no test calls nor a query of words gets the line.
+    for q in ["lone_step", "call_one", "where is run_step called"] {
+        let out = wiki::serve::search_lines(&w.search(q, None, 10));
+        assert!(!out.contains("called in tests"), "{q}: {out}");
+    }
+}
+
+#[test]
+fn past_three_tests_the_line_says_how_many_more() {
+    let (_d, w) = tested_fixture(5);
+    let out = wiki::serve::search_lines(&w.search("run_step", None, 10));
+    assert!(out.contains("  step_3 (+2 more: `callers`)\n"), "{out}");
+    assert!(!out.contains("step_4"), "{out}");
+}
+
+#[test]
+fn a_function_that_is_test_code_gets_no_tests_line() {
+    let (_d, w) = code_fixture(&[(
+        "tests/steps.rs",
+        "fn set_up() {}\n#[test]\nfn step_one() { set_up(); }\n",
+    )]);
+    let out = wiki::serve::search_lines(&w.search("set_up", None, 10));
+    assert!(out.contains("[called by 1: `callers`]"), "{out}");
+    assert!(!out.contains("called in tests"), "{out}");
+}
+
+#[test]
+fn a_declaration_and_its_definition_name_their_tests_once() {
+    let (_d, w) = code_fixture(&[
+        ("src/step.h", "void run_step();\n"),
+        ("src/step.cpp", "#include \"step.h\"\nvoid run_step() {}\n"),
+        (
+            "tests/test_step.cpp",
+            "#include \"../src/step.h\"\nTEST(Step, Runs) { run_step(); }\n",
+        ),
+    ]);
+    let out = wiki::serve::search_lines(&w.search("run_step", None, 10));
+    assert_eq!(out.matches("[called by 1: `callers`]").count(), 2, "{out}");
+    assert_eq!(out.matches("called in tests:").count(), 1, "{out}");
+}
+
 /// `N` of a `callers` answer one level up: `callers of … — N functions`.
 fn callers_count(w: &Wiki, id: &str, name: &str) -> usize {
     let out = w.callers(id, name, Some(1), None).unwrap();
@@ -3292,7 +3358,8 @@ fn a_gtest_test_named_like_a_function_leaves_it_its_calls_and_name() {
     assert!(callers.contains("EngineSuite::run_engine "), "{callers}");
     let t = wiki::serve::search_text(&w, "run_engine", None, None, Some(10));
     assert!(t.contains("  src/strings.cpp:3-3  run_engine  "), "{t}");
-    assert!(!t.contains("EngineSuite::run_engine"), "{t}");
+    // Named as its caller, never listed as its definition.
+    assert!(!t.contains("\n  tests/test_strings.cpp"), "{t}");
     let t = wiki::serve::search_text(&w, "run_engine", Some(&KindFilter::Tests), None, Some(10));
     assert!(t.contains("EngineSuite::run_engine"), "{t}");
     let t = wiki::serve::search_text(&w, "TrimTwice", None, None, Some(10));

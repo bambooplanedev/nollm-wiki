@@ -485,8 +485,11 @@ impl Wiki {
                     line.hidden.clone_from(&hidden);
                 }
                 if only && matches!(i.kind, CodeItemKind::Fn | CodeItemKind::Method) && !i.nested {
-                    let n = self.caller_count(&e.path, i);
-                    line.called_by = (n > 0).then_some(n);
+                    let callers = self.direct_callers(&e.path, i);
+                    line.called_by = (!callers.is_empty()).then_some(callers.len());
+                    if !i.test {
+                        line.tests = callers.into_iter().filter(|c| c.test).cloned().collect();
+                    }
                 }
                 let at = hits.iter().position(|h| h.id == e.id).unwrap_or_else(|| {
                     hits.push(Hit::from_entry(e, 0.0, None));

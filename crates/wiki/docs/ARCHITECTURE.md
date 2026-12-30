@@ -730,9 +730,11 @@ matching:
   ending `; the pages below match its words` (`their` for several) only
   when no name is defined, so the hits are the ranked pages. There each
   non-nested function or method line carries `called_by`
-  (`Wiki::caller_count`: the distinct callers of the item and its twin, as
+  (`Wiki::direct_callers`: the distinct callers of the item and its twin, as
   `callers` lists them one level up, `None` at 0), which the line output
-  prints as `` [called by N: `callers`] `` after the signature. In any other
+  prints as `` [called by N: `callers`] `` after the signature, and, unless it is
+  test code itself, `tests`: those of the callers in test code, the first
+  `TESTS_SHOWN` (3) named on a `called in tests:` line under it. In any other
   query a missing definition line is appended to its page, or its page to
   the hits, and nothing moves: lifting named lines first cost three top-1
   answers on the search regression set, where the name was context. The

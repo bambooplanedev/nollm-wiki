@@ -693,7 +693,9 @@ generated register header) indexes none of them, nor a file with more than 2,000
 `<name>: members of <path> are not indexed (<N> there, more than 2000)` instead of
 `no indexed definition of`. In such a query a function or method line ends its signature with
 `` [called by N: `callers`] ``, N being how many functions `callers` lists for it (a C++ declaration's
-definition included), and has no note when N is 0. In any other query a definition the ranking missed
+definition included), and has no note when N is 0. When test code calls it directly, the next line is
+`called in tests: path:start-end  name; …`, up to three of them and `` (+N more: `callers`) ``; tests that
+reach it only through other functions are not named. In any other query a definition the ranking missed
 is added after its page's lines, or as a page after the hits; the order does not change. A Python
 function defined in another function's body is a symbol for `search` only: no `page` line, no export,
 no hint line, no call edge (its calls are its enclosing function's). A summary,

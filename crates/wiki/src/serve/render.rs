@@ -120,10 +120,14 @@ pub fn memory_prefix(o: &Origin) -> String {
     format!("memory ({})", o.label())
 }
 
+/// Most tests a function's `called in tests` line names.
+const TESTS_SHOWN: usize = 3;
+
 /// Render search hits as the default line output: `id  path  [date  ]title — summary`
 /// per page, then one `  path:start-end  name  signature  — doc` line per
 /// symbol (`SymbolLine::called_by` adds `  [called by N: callers]`, callers in backticks,
-/// before the doc; a function with exactly one other definition elsewhere adds
+/// before the doc, and `SymbolLine::tests` the line
+/// `    called in tests: path:start-end  name; …`; a function with exactly one other definition elsewhere adds
 /// `    also defined: path:start-end  name`; the last line shown for a name
 /// past `DEFINITIONS_PER_NAME` adds `    +N more named <name> …`), or
 /// the snippet (four-space indent) when the page has no symbols. A summary,
@@ -188,6 +192,23 @@ pub fn search_lines(hits: &[Hit]) -> String {
                 out.push_str(&format!("  — {}", clip(d, LINE_CHARS)));
             }
             out.push('\n');
+            if !s.tests.is_empty() {
+                let named: Vec<String> = s
+                    .tests
+                    .iter()
+                    .take(TESTS_SHOWN)
+                    .map(|c| format!("{}  {}", c.span(), c.name))
+                    .collect();
+                let more = match s.tests.len() - named.len() {
+                    0 => String::new(),
+                    n => format!(" (+{n} more: `callers`)"),
+                };
+                let line = format!("    called in tests: {}{more}\n", named.join("; "));
+                // A declaration and its definition have the same callers.
+                if !out.contains(&line) {
+                    out.push_str(&line);
+                }
+            }
             if let Some((p, a, b, name)) = &s.also {
                 if !shown.contains(&(p, *a, *b)) {
                     out.push_str(&format!("    also defined: {p}:{a}-{b}  {name}\n"));

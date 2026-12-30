@@ -215,19 +215,20 @@ impl Wiki {
         self.call_walk(id, symbol, depth, max_tokens, true)
     }
 
-    /// How many functions call item `it` on the page at `path`, as
+    /// The functions that call item `it` on the page at `path`, as
     /// `callers` lists them one level up: its twin's callers count too, and
-    /// neither half counts as its own caller.
-    pub(crate) fn caller_count(&self, path: &str, it: &CodeItem) -> usize {
+    /// neither half counts as its own caller. Each once, tests last.
+    pub(crate) fn direct_callers(&self, path: &str, it: &CodeItem) -> Vec<&Caller> {
         let roots: Vec<String> = std::iter::once(it.span(path))
             .chain(it.twin.clone())
             .collect();
-        let by: BTreeSet<String> = roots
+        let by: BTreeMap<_, &Caller> = roots
             .iter()
-            .flat_map(|s| self.callers_of(s).iter().map(Caller::span))
-            .filter(|s| !roots.contains(s))
+            .flat_map(|s| self.callers_of(s))
+            .filter(|c| !roots.contains(&c.span()))
+            .map(|c| ((c.test, &c.path, c.start_line, c.end_line), c))
             .collect();
-        by.len()
+        by.into_values().collect()
     }
 
     /// `calls`, or with `up` `callers`.
