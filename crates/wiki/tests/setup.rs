@@ -726,8 +726,7 @@ fn setup_installs_no_hook_without_the_hook_flag() {
 }
 
 /// The line a run without `--hook` prints for each hook an earlier setup wrote.
-const HINT_OFF: &str =
-    "the prompt hint is off by default now; run setup again with --hook to keep it";
+const HINT_OFF: &str = "it is off by default; run setup again with --hook to keep it";
 
 #[test]
 fn a_run_without_the_hook_flag_removes_the_hooks_an_earlier_setup_wrote() {
@@ -774,7 +773,7 @@ fn a_run_without_the_hook_flag_leaves_an_unreadable_settings_file_and_succeeds()
             .setup(&["--agent", "claude,pi", "--scope", "repo"])
             .success();
         let o = out(&a);
-        let start = "left .claude/settings.json as it is: cannot check it for wiki prompt hook (";
+        let start = "left .claude/settings.json as it is: cannot check it (";
         assert!(o.lines().any(|l| l.starts_with(start)), "{o}");
         // The rest of the run still happened.
         assert!(r.join(".pi/mcp.json").exists(), "{o}");
@@ -2445,4 +2444,130 @@ fn codex_keeps_its_own_steps_beside_pi() {
         format!("<!-- wiki:navigation -->\n{NAV}<!-- /wiki:navigation -->\n")
     );
     assert_eq!(read(&f.root().join(".pi/APPEND_SYSTEM.md")), PI_BLOCK);
+}
+
+const PI_READ_EXT: &str = ".pi/extensions/wiki-read/index.ts";
+
+#[test]
+fn setup_read_outline_is_off_by_default_and_undone_exactly() {
+    let f = fixture(true, true);
+    let r = f.root();
+    let args = ["--agent", "claude,pi", "--scope", "local"];
+    let on = [&args[..], &["--read-outline"]].concat();
+    f.setup(&args).success();
+    assert!(!r.join(PI_READ_EXT).exists());
+    f.setup(&on).success();
+    let text = read(&r.join(PI_READ_EXT));
+    assert!(text.contains("execFileSync(\"wiki\", args"), "{text}");
+    assert!(!text.contains("<cmd>") && !text.contains("<out>") && !text.contains("<ext>"));
+    let ex = read(&r.join(".git/info/exclude"));
+    assert!(ex.lines().any(|x| x == "/.pi/extensions/wiki-read/"));
+    // The prompt hook is another choice.
+    assert!(!r.join(PI_EXT).exists());
+    let a = f.setup(&args).success();
+    assert!(out(&a).contains("run setup again with --read-outline to keep it"));
+    assert!(!r.join(".pi/extensions").exists());
+    f.setup(&on).success();
+    f.setup(&[&args[..], &["--remove"]].concat()).success();
+    assert!(!r.join(".pi/extensions").exists());
+    // Someone's own edit stays.
+    f.setup(&on).success();
+    fs::write(r.join(PI_READ_EXT), format!("{text}// mine\n")).unwrap();
+    let a = f.setup(&args).success();
+    assert!(!out(&a).contains("wiki-read"), "{}", out(&a));
+    // As with the prompt hook, `--remove` that leaves something is no success.
+    let a = f.setup(&[&args[..], &["--remove"]].concat()).failure();
+    assert!(out(&a).contains("skipped .pi/extensions/wiki-read/index.ts"));
+    assert!(r.join(PI_READ_EXT).exists());
+}
+
+#[test]
+fn setup_read_outline_needs_pi() {
+    let f = fixture(true, true);
+    let args = ["--agent", "claude", "--scope", "repo", "--read-outline"];
+    let a = f.setup(&args).failure();
+    let err = String::from_utf8_lossy(&a.get_output().stderr).into_owned();
+    assert!(err.contains("--read-outline is for pi"), "{err}");
+    assert!(!f.root().join(".mcp.json").exists());
+}
+
+/// The extension itself, under node. Skipped, with a word, where node is missing or cannot
+/// load TypeScript.
+#[test]
+fn the_read_outline_extension_answers_a_long_read_once() {
+    let node = |args: &[&str]| {
+        std::process::Command::new("node")
+            .args(["--experimental-strip-types", "--no-warnings"])
+            .args(args)
+            .output()
+    };
+    if !node(&["-e", "0"]).is_ok_and(|o| o.status.success()) {
+        eprintln!("skipped: no node that loads TypeScript");
+        return;
+    }
+    let f = fixture(true, true);
+    let r = f.root();
+    let steps: String = (0..200)
+        .flat_map(|i| {
+            [
+                format!("/// Step {i} of the long file.\n"),
+                format!("pub fn step_{i}() {{\n    let some_value_here = {i} + {i};\n}}\n"),
+            ]
+        })
+        .collect();
+    let long = format!("use std::fmt;\n\n{steps}");
+    fs::write(r.join("src/long.rs"), &long).unwrap();
+    fs::write(r.join("long.rs"), long).unwrap();
+    fs::write(r.join(".gitignore"), "/long.rs\n").unwrap();
+    let huge = (0..3000)
+        .map(|i| format!("pub fn part_{i}() {{}}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let deep = (0..100)
+        .map(|i| format!("use crate::deep::name_{i};\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    fs::write(
+        r.join("src/huge.rs"),
+        format!("use std::fmt;\n{huge}{deep}"),
+    )
+    .unwrap();
+    let regs = (0..900)
+        .map(|i| format!("#define REG_{i} {i}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    fs::write(r.join("src/regs.h"), regs).unwrap();
+    let methods = (0..420)
+        .map(|i| {
+            format!(
+                "    pub fn m{i}(&self) {{\n        let a_long_name = {i} + {i} + {i};\n    }}\n"
+            )
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    let owner = format!("use std::fmt;\nimpl imports {{\n{methods}}}\n");
+    fs::write(r.join("src/owner.rs"), owner).unwrap();
+    // A folder with a wiki of its own, beside `src`.
+    fs::create_dir_all(r.join("other/.nollm-wiki")).unwrap();
+    fs::write(r.join("other/.nollm-wiki/items.json"), "").unwrap();
+    fs::write(r.join("notes.md"), "a line of notes\n".repeat(900)).unwrap();
+    // The launch form, so the extension finds this build without PATH.
+    f.run(
+        &f.home_wiki(),
+        &["--agent", "pi", "--scope", "repo", "--read-outline"],
+    )
+    .assert()
+    .success();
+    let o = std::process::Command::new("node")
+        .args(["--experimental-strip-types", "--no-warnings"])
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/read_outline.mjs"
+        ))
+        .args([r.join(PI_READ_EXT), r.canonicalize().unwrap()])
+        .env("HOME", f.home())
+        .env_remove("NOLLM_WIKI_HOME")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
 }

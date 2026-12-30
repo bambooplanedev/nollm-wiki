@@ -10,7 +10,8 @@ fn compile_tree(files: &[(&str, &str)]) -> serde_json::Value {
 fn compile_with_items(files: &[(&str, &str)]) -> (serde_json::Value, serde_json::Value) {
     let (_dir, _, out) = common::compiled(files);
     let items = fs::read_to_string(out.join("items.json")).unwrap();
-    (common::index(&out), serde_json::from_str(&items).unwrap())
+    let items = serde_json::from_str(items.trim_start_matches('\0')).unwrap();
+    (common::index(&out), items)
 }
 
 fn neighbors_out<'a>(index: &'a serde_json::Value, id: &str) -> Vec<&'a str> {

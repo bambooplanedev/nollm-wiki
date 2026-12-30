@@ -1,6 +1,7 @@
 //! Rust extraction: bare-`pub` visibility gating, owner qualification through
 //! `impl`/`trait` scopes, and `#[cfg(test)]` module stripping.
 use super::code::{default_shape, LangSpec, Lead, Placement, Rank, Shape};
+use crate::model::{CodeItem, CodeItemKind};
 use std::sync::LazyLock;
 use tree_sitter::{Language, Node, Parser, Query, QueryCursor, StreamingIterator, Tree};
 
@@ -125,11 +126,11 @@ fn rust_placement(def: Node, text: &str) -> Placement {
     // A macro carries no visibility modifier, so the query cannot gate it
     // structurally the way it gates every other item: `#[macro_export]` is
     // the whole of a `macro_rules!` macro's public surface.
-    if def.kind() == "macro_definition" && !has_attribute(def, text, "#[macro_export]") {
-        return Placement::Rejected;
-    }
     if !rust_module_level(def) {
         return Placement::Rejected;
+    }
+    if def.kind() == "macro_definition" && !has_attribute(def, text, "#[macro_export]") {
+        return Placement::Nested;
     }
     Placement::Scoped(rust_owner(def, text).into_iter().collect())
 }
@@ -272,8 +273,142 @@ pub(crate) fn rust_spec() -> LangSpec {
         // decides it; an @item-only match is private or restricted.
         query_gates_visibility: true,
         shape: rust_shape,
-        ..LangSpec::base("rust", tree_sitter_rust::LANGUAGE.into(), QUERY)
+        ..LangSpec::base("rust", tree_sitter_rust::LANGUAGE.into(), QUERY, |n, _| {
+            matches!(n.kind(), "use_declaration" | "extern_crate_declaration")
+                || n.kind() == "use" && n.parent().is_some_and(|p| p.kind() == "token_tree")
+        })
     }
+}
+
+type Found = (usize, CodeItem, std::ops::Range<usize>);
+
+/// The structs and flags of every module-level `bitflags!`: the macro's
+/// argument is a token tree, so no query sees them. Each struct is a type and
+/// each flag (`const NAME = …;`) a nested value owned by it; an `impl` block
+/// gives its flags alone. Each comes with its name's start byte and its range.
+pub(crate) fn bitflags_items(root: Node, text: &str) -> Vec<Found> {
+    let mut out = Vec::new();
+    if !text.contains("bitflags!") {
+        return out;
+    }
+    let mut todo = vec![root];
+    while let Some(n) = todo.pop() {
+        match n.kind() {
+            "source_file" | "mod_item" | "declaration_list" | "expression_statement" => {
+                todo.extend(n.named_children(&mut n.walk()));
+            }
+            "macro_invocation" => {
+                let named = n
+                    .child_by_field_name("macro")
+                    .is_some_and(|m| text[m.byte_range()].rsplit("::").next() == Some("bitflags"));
+                let args = n.named_children(&mut n.walk()).last();
+                if let Some(args) = args.filter(|a| named && a.kind() == "token_tree") {
+                    flag_types(args, text, &mut out);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The items of one `bitflags!` argument.
+fn flag_types(args: Node, text: &str, out: &mut Vec<Found>) {
+    for (lead, head, body) in declarations(args, text, |n| text[n.byte_range()].starts_with('{')) {
+        let Some(at) = head
+            .iter()
+            .position(|n| matches!(n.kind(), "struct" | "impl"))
+        else {
+            continue;
+        };
+        let Some(name) = head.get(at + 1).filter(|n| n.kind() == "identifier") else {
+            continue;
+        };
+        let owner = &text[name.byte_range()];
+        if head[at].kind() == "struct" {
+            let signature = &text[head[0].start_byte()..body.start_byte()];
+            let mut item = macro_item(owner, signature, &lead, head[0], body, text);
+            item.kind = CodeItemKind::Type;
+            item.public = signature.starts_with("pub ");
+            out.push((
+                name.start_byte(),
+                item,
+                head[0].start_byte()..body.end_byte(),
+            ));
+        }
+        for (lead, head, end) in declarations(body, text, |n| n.kind() == ";") {
+            let flag = head.get(1).filter(|n| n.kind() == "identifier");
+            if let Some(flag) = flag.filter(|_| head[0].kind() == "const") {
+                let signature = &text[head[0].start_byte()..end.start_byte()];
+                let key = flag.start_byte();
+                let name = &text[flag.byte_range()];
+                let mut item = macro_item(name, signature, &lead, head[0], end, text);
+                item.owner = Some(owner.to_string());
+                item.nested = true;
+                out.push((key, item, head[0].start_byte()..end.end_byte()));
+            }
+        }
+    }
+}
+
+/// A token tree split into declarations, each up to the token `ends` accepts:
+/// its lead (comments, `#[…]`), its own tokens and that last one.
+fn declarations<'t>(
+    tree: Node<'t>,
+    text: &str,
+    ends: impl Fn(Node) -> bool,
+) -> Vec<(Vec<Node<'t>>, Vec<Node<'t>>, Node<'t>)> {
+    let mut out = Vec::new();
+    let (mut lead, mut head) = (Vec::new(), Vec::<Node>::new());
+    let mut attribute = false;
+    let tokens: Vec<Node> = tree.children(&mut tree.walk()).collect();
+    for &n in tokens.get(1..tokens.len().saturating_sub(1)).unwrap_or(&[]) {
+        let opens = &text[n.byte_range()] == "#";
+        if n.kind().ends_with("comment") {
+            if head.is_empty() {
+                lead.push(n);
+            }
+        } else if head.is_empty() && (opens || attribute) {
+            lead.push(n);
+            attribute = opens;
+        } else if !head.is_empty() && ends(n) {
+            out.push((std::mem::take(&mut lead), std::mem::take(&mut head), n));
+        } else {
+            head.push(n);
+        }
+    }
+    out
+}
+
+/// A private value named `name` over the lines from its lead to `end`.
+fn macro_item(
+    name: &str,
+    signature: &str,
+    lead: &[Node],
+    head: Node,
+    end: Node,
+    text: &str,
+) -> CodeItem {
+    let mut item = super::extract_shell::top_level_item(end.end_position().row + 1);
+    item.kind = CodeItemKind::Value;
+    item.name = name.to_string();
+    item.signature = super::code::one_line_signature(signature);
+    // A comment trailing the declaration before is not this one's.
+    let lead: Vec<&Node> = lead
+        .iter()
+        .skip_while(|n| !super::code::opens_its_line(**n, text))
+        .collect();
+    let first = lead.first().map_or(head, |n| **n);
+    item.start_line = first.start_position().row + 1;
+    let docs: Vec<String> = lead
+        .iter()
+        .filter_map(|n| match rust_lead(**n, text) {
+            Lead::Doc(d) => Some(d),
+            _ => None,
+        })
+        .collect();
+    super::code::set_doc(&mut item, &docs.join("\n"));
+    item
 }
 
 /// A Rust item's leads: its attributes, and its `///` outer doc lines.

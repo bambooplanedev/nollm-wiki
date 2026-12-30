@@ -11,12 +11,15 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use wiki_code::support::CODE_EXTENSIONS;
 use wiki_code::OUT_DIR;
 
 const SKILL_TEMPLATE: &str = include_str!("SKILL.md");
 const SKILL_DIR: &str = "skills/wiki-navigation";
 const PI_HOOK: &str = include_str!("wiki-hint.ts");
 const PI_HOOK_FILE: &str = ".pi/extensions/wiki-hint/index.ts";
+const PI_READ: &str = include_str!("wiki-read.ts");
+const PI_READ_FILE: &str = ".pi/extensions/wiki-read/index.ts";
 /// The command the agents run, found on `PATH`.
 const CMD: &str = "wiki";
 /// The command the agents run when this wiki is the nollm-wiki home's: found without `PATH`, and
@@ -62,6 +65,7 @@ pub enum Scope {
     Local,
 }
 
+#[allow(clippy::struct_excessive_bools)] // one per command-line flag
 pub struct SetupOptions {
     /// Empty: no agent, only what is not agent-specific.
     pub agents: Vec<Agent>,
@@ -69,6 +73,9 @@ pub struct SetupOptions {
     /// The prompt hook (`wiki hint` on each prompt) for Claude Code and pi. Off, a run
     /// removes one an earlier setup wrote.
     pub hook: bool,
+    /// pi's outline for the first whole read of a long code file. Off, a run removes one an
+    /// earlier setup wrote.
+    pub read_outline: bool,
     pub remove: bool,
     /// Agent memory: the `.agents/memory` folder, the skill's Memory section and the server's
     /// memory. Off, the server runs with `--memory none`. `--remove` takes either variant.
@@ -88,9 +95,11 @@ fn entry(cmd: &str, memory: bool) -> Value {
     json!({"command": "sh", "args": ["-c", format!("exec {cmd} {}", a.join(" "))]})
 }
 
-/// pi's extension starting `cmd`.
-fn pi_hook(cmd: &str) -> String {
-    let text = PI_HOOK.replace("<out>", OUT_DIR);
+/// The pi extension `template`, starting `cmd`.
+fn pi_extension(template: &str, cmd: &str) -> String {
+    let text = template
+        .replace("<out>", OUT_DIR)
+        .replace("<ext>", &CODE_EXTENSIONS.join("|"));
     if cmd == CMD {
         return text.replace("<cmd>", CMD);
     }
@@ -250,6 +259,32 @@ impl Report<'_> {
             ))?;
         }
         Ok(present)
+    }
+
+    /// `file_item` for a file only `flag` asks for (`on`): a run without it takes out the one an
+    /// earlier setup wrote, leaves an edited one, and does not fail over a file it cannot check.
+    fn opt_in(
+        &mut self,
+        root: &Path,
+        file: &str,
+        what: &str,
+        (on, flag): (bool, &str),
+        change: impl Fn(bool) -> std::io::Result<Outcome>,
+    ) -> Result<bool, WikiError> {
+        if on || self.remove {
+            let remove = self.remove;
+            return self.file_item(root, file, what, || change(remove));
+        }
+        if !(self.guard_tracked && tracked(root, file)) {
+            match change(true) {
+                Ok(Outcome::Done) => self.line(&format!(
+                    "removed {what}: it is off by default; run setup again with {flag} to keep it"
+                ))?,
+                Ok(_) => {}
+                Err(e) => self.line(&format!("left {file} as it is: cannot check it ({e})"))?,
+            }
+        }
+        Ok(false)
     }
 
     /// Reports one outcome; `true` when the item is in place (written or already there).
@@ -713,7 +748,7 @@ pub fn run(root: &Path, opts: &SetupOptions, out: &mut dyn Write) -> Result<bool
             (false, false) => ".claude/settings.json",
         };
         let path = root.join(file);
-        let pi_own: Vec<String> = cmds.iter().map(|c| pi_hook(c)).collect();
+        let pi_own: Vec<String> = cmds.iter().map(|c| pi_extension(PI_HOOK, c)).collect();
         let pi_own: Vec<&str> = pi_own.iter().map(String::as_str).collect();
         let own: Vec<Value> = cmds
             .iter()
@@ -731,33 +766,28 @@ pub fn run(root: &Path, opts: &SetupOptions, out: &mut dyn Write) -> Result<bool
         } else {
             format!("{file} prompt hook")
         };
-        if opts.hook || opts.remove {
-            if r.file_item(root, file, &what, || hook(opts.remove))? && (pi || local) {
-                ignore.push(if pi {
-                    "/.pi/extensions/wiki-hint/".into()
+        if r.opt_in(root, file, &what, (opts.hook, "--hook"), hook)? && (pi || local) {
+            ignore.push(if pi {
+                "/.pi/extensions/wiki-hint/".into()
+            } else {
+                format!("/{file}")
+            });
+        }
+        if pi {
+            let path = root.join(PI_READ_FILE);
+            let own: Vec<String> = cmds.iter().map(|c| pi_extension(PI_READ, c)).collect();
+            let own: Vec<&str> = own.iter().map(String::as_str).collect();
+            let what = format!("{PI_READ_FILE} read outline for pi");
+            let change = |remove: bool| {
+                if remove {
+                    edit::remove_file(root, &path, &own)
                 } else {
-                    format!("/{file}")
-                });
-            }
-        } else if !(r.guard_tracked && tracked(root, file)) {
-            // A file this run would not otherwise write is left and named without failing the
-            // run.
-            match hook(true) {
-                Ok(Outcome::Done) => r.line(&format!(
-                    "removed {what}: the prompt hint is off by default now; run setup again \
-                     with --hook to keep it"
-                ))?,
-                Ok(_) => {}
-                Err(e) => {
-                    let item = if pi {
-                        "wiki hook for pi"
-                    } else {
-                        "wiki prompt hook"
-                    };
-                    r.line(&format!(
-                        "left {file} as it is: cannot check it for {item} ({e})"
-                    ))?;
+                    edit::write_file(&path, &own)
                 }
+            };
+            let on = (opts.read_outline, "--read-outline");
+            if r.opt_in(root, PI_READ_FILE, &what, on, change)? {
+                ignore.push("/.pi/extensions/wiki-read/".into());
             }
         }
         // Relies on: inside the pi iteration only pi's own items are written.

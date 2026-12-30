@@ -578,7 +578,9 @@ fn search_tool_points_code_at_tests() {
     );
     let names = search(serde_json::json!({"query": "only_in_tests", "kind": "code"}));
     assert!(
-        names.starts_with("only_in_tests: in test pages only; use kind \"tests\"\n"),
+        names.starts_with(
+            "only_in_tests: indexed definition in test pages only; use kind \"tests\"\n"
+        ),
         "{names}"
     );
     let tests = search(serde_json::json!({"query": "only_in_tests", "kind": "tests"}));

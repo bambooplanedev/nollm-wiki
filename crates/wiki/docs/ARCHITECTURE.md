@@ -138,6 +138,8 @@ SourceFile     →      Entity        →         BTreeMap<id,        →  Graph
    `--source`, `serve` reloads after its own compile instead). Items live
    beside the catalog, not in it, because they outweigh it several times over and
    `index.json` is read whole. `items.json` is one
+   NUL byte, so that `grep -r` takes the file for binary and does not print
+   it (`Wiki::load` reads it with or without the byte), then one
    compact object keyed by page id, in id order, holding only code pages
    with at least one item; each value lists that page's items, one object
    per item, keys in this order — `kind` (`fn`, `method`, `type` for a
@@ -225,7 +227,8 @@ crate of the workspace, and `install.sh` at the repository root fetches it. Path
 | `src/dirlock.rs` | Advisory locks under `<dir>/.serve/` (`SERVE_DIR`): `try_writer` for `writer.lock` (one writer per `--dir`), and `compile.lock`, held `exclusive` while a compile writes (`serve`, `wiki compile` and `wiki setup` alike) and `shared`/`try_shared`/`shared_until` (polls until a deadline, so a call's wait stays bounded) while a load reads, so a load never sees half a wiki. |
 | `src/hint.rs` | `hint_lines()` — `wiki hint`: code-only search plus, when the prompt passes the shared memory gate (`Wiki::passes_gate`, the one `search`'s tail uses), `MEMORY_HEADER` and one `memory (<origin>): <path> — <summary>` line (`serve::memory_prefix`) for the most trusted passing note (`Origin::trust`; the best scored of equals), the code `HEADER` only when there are code lines; pages scoring at least half the best kept, symbol lines deduplicated by `path:start-end`, capped at `HINT_LINES` and `LINE_CHARS`; no code lines when the best page scores below `HINT_MIN_SHARE` (0.5) of the prompt's available score (`PassStats::available`, the summed idf of its counted words), when fewer than `HINT_MIN_TOKENS` of its counted words occur in the project (document frequency above 0), or when `rests_on_function_words` finds that the prompt without its `FUNCTION_WORDS` (Ukrainian and English) has too few tokens, no hit, or a best page under `HINT_MIN_SHARE` (a second search, run only when the hint would otherwise fire); these two gates only silence, a kept hint is unchanged; empty when nothing matches, on a harness-written turn (`is_harness_prompt`: text opening with a tag or one of Claude Code's own notes, `HARNESS_OPENINGS`) and on a prompt with fewer than `HINT_MIN_TOKENS` (2) words of two or more characters (`Wiki::prompt_tokens` drops one-character words from every prompt search). `prompt_from_hook_json()` reads Claude Code's `UserPromptSubmit` input. |
 | `src/generator.rs` | `generate_corpus()` — deterministic synthetic-corpus generator (SplitMix64 PRNG) used by `wiki generate` and tests. |
-| `src/setup/mod.rs` | `run()` — `wiki setup`: compiles `.` into `.nollm-wiki` (with the agents' memory folders it finds, each reported), creates `.agents/memory` in both scopes (in local scope also listed in `.git/info/exclude`) unless `--no-memory` (`SetupOptions::memory` off: no folder, no memory compiled, the server registered as `serve --source . --memory none` by `entry`), then per agent (Claude Code, pi, Cursor, Codex) writes the MCP entry (`.mcp.json`, `.pi/mcp.json`, `.cursor/mcp.json`, `claude mcp add-json … --scope local`, or, for Codex, a block in the project's `.codex/config.toml` (`codex.rs`)) in the chosen memory variant, either variant counting as its own; when this `wiki` is the nollm-wiki home's `bin/wiki` (`nollm_wiki_home`), every entry, the Claude Code hook and the pi extension start it through `LAUNCH` (`sh -c 'exec "${NOLLM_WIKI_HOME:-$HOME/.nollm-wiki-home}/bin/wiki" …'`; pi builds the same path itself), and an entry that starts it by name counts as its own too and is rewritten; otherwise they start `wiki` by name; Codex's navigation steps as a marked block in `AGENTS.md` (`navigation.md`), pi's shorter steps as the same marked block in `.pi/APPEND_SYSTEM.md` (`navigation-pi.md`, `pi_navigation`: skipped while pi's agent dir, `PI_CODING_AGENT_DIR` or `~/.pi/agent`, has an `APPEND_SYSTEM.md` and the project has none, and a warning when that dir's `AGENTS.md` holds a navigation block; the agent dir is only read), pi's `wiki-navigation` skill (`skill_text`: its Memory section, naming `.agents/memory`, only with memory) and the ignore lines; Claude Code gets no skill. With no agent (`SetupOptions::agents` empty: none detected and none named or chosen) it still compiles, writes the ignore lines and (unless `--no-memory`) the memory folder, and exits 0; `main.rs` says that no agent was set up (or, with `--remove`, that nothing agent-specific was removed); `--remove` undoes only what it wrote. The prompt hook (Claude Code's `UserPromptSubmit` entry, pi's `wiki-hint` extension) is written only with `SetupOptions::hook` (`--hook`); a run without it removes one an earlier setup wrote, matched as `--remove` matches it (the pi extension also in its pre-opt-in text, `pi_hook(cmd, true)`), skips a file git tracks in local scope, leaves a file it cannot read with a `left <file> as it is: …` line without failing the run, and prints one `removed …: the prompt hint is off by default now` line per hook removed. Reports one line per item and returns `false` when anything was skipped. `find_on_path()` looks binaries up on `PATH`; `detect()` finds the agents of a project, and `parse_agents()` reads the answer when none is found and setup asks. |
+| `src/setup/mod.rs` | `run()` — `wiki setup`: compiles `.` into `.nollm-wiki` (with the agents' memory folders it finds, each reported), creates `.agents/memory` in both scopes (in local scope also listed in `.git/info/exclude`) unless `--no-memory` (`SetupOptions::memory` off: no folder, no memory compiled, the server registered as `serve --source . --memory none` by `entry`), then per agent (Claude Code, pi, Cursor, Codex) writes the MCP entry (`.mcp.json`, `.pi/mcp.json`, `.cursor/mcp.json`, `claude mcp add-json … --scope local`, or, for Codex, a block in the project's `.codex/config.toml` (`codex.rs`)) in the chosen memory variant, either variant counting as its own; when this `wiki` is the nollm-wiki home's `bin/wiki` (`nollm_wiki_home`), every entry, the Claude Code hook and the pi extension start it through `LAUNCH` (`sh -c 'exec "${NOLLM_WIKI_HOME:-$HOME/.nollm-wiki-home}/bin/wiki" …'`; pi builds the same path itself), and an entry that starts it by name counts as its own too and is rewritten; otherwise they start `wiki` by name; Codex's navigation steps as a marked block in `AGENTS.md` (`navigation.md`), pi's shorter steps as the same marked block in `.pi/APPEND_SYSTEM.md` (`navigation-pi.md`, `pi_navigation`: skipped while pi's agent dir, `PI_CODING_AGENT_DIR` or `~/.pi/agent`, has an `APPEND_SYSTEM.md` and the project has none, and a warning when that dir's `AGENTS.md` holds a navigation block; the agent dir is only read), pi's `wiki-navigation` skill (`skill_text`: its Memory section, naming `.agents/memory`, only with memory) and the ignore lines; Claude Code gets no skill. With no agent (`SetupOptions::agents` empty: none detected and none named or chosen) it still compiles, writes the ignore lines and (unless `--no-memory`) the memory folder, and exits 0; `main.rs` says that no agent was set up (or, with `--remove`, that nothing agent-specific was removed); `--remove` undoes only what it wrote. The prompt hook (Claude Code's `UserPromptSubmit` entry, pi's `wiki-hint` extension) is written only with `SetupOptions::hook` (`--hook`); a run without it removes one an earlier setup wrote, matched as `--remove` matches it (the pi extension also in its pre-opt-in text, `pi_hook(cmd, true)`), skips a file git tracks in local scope, leaves a file it cannot read with a `left <file> as it is: …` line without failing the run, and prints one `removed …: it is off by default` line per hook removed; pi's read extension (`--read-outline`) goes the same way (`Report::opt_in`). Reports one line per item and returns `false` when anything was skipped. `find_on_path()` looks binaries up on `PATH`; `detect()` finds the agents of a project, and `parse_agents()` reads the answer when none is found and setup asks. |
+| `src/setup/wiki-read.ts` | pi's read extension (`--read-outline`, written and removed through `Report::opt_in`): answers the first whole read of a code file over 400 lines with `wiki imports` (`wiki_code::import_lines`; each `LangSpec` says which nodes are imports, `is_import`) and `wiki page`, a read with an offset and no limit with 400 lines. `<cmd>`, `<out>` and `<ext>` are filled in by `pi_extension`. `tests/read_outline.mjs` drives it under node. |
 | `src/setup/edit.rs` | Owned edits: JSON entries, files, marked text blocks and ignore lines recognised by exact value or content, so they can be added, left alone when foreign, and removed. |
 | `src/setup/codex.rs` | `run()` — Codex's server in the project's own `.codex/config.toml` (no `codex` CLI needed for it): reads the file through the guards (inside the project, no link, one name, UTF-8, not Codex's own home: `CODEX_HOME`, else `~/.codex`), writes, switches or removes the block through `Report::file_item`, then looks for a machine-wide `wiki` server: on every run that may edit the file it asks `codex mcp get wiki` from the temp dir (so a trusted parent project's entry is not seen) and, once the block is in place (or, with `--remove`, gone), reports one it finds as another server (never changed): setup on the run that found the file without a `wiki` of its own (exit 1), `--remove` as a note on every run. `codex_home()` is also used by `detect()`, so a `.codex/` that is Codex's home is no project. |
 | `src/setup/codex/toml.rs` | The text side of the block, with no TOML library: `state()` calls the block its own only when the header `[mcp_servers.wiki]` is followed by exactly the `command` and `args` lines of one of the entries `wiki` itself writes (`Ours` for this run's, else `OursOther`); anything else that may define the server (extra keys, quoted or dotted spellings, an inline `mcp_servers`, a byte order mark) is `Other` and left and reported, an `mcp_servers` it cannot join is refused too, so a second definition is never appended. `with_block`, `with_body` and `without_block` keep every other line byte for byte, and the line ending of the file. |
@@ -728,9 +731,11 @@ matching:
   ending `; the pages below match its words` (`their` for several) only
   when no name is defined, so the hits are the ranked pages. There each
   non-nested function or method line carries `called_by`
-  (`Wiki::caller_count`: the distinct callers of the item and its twin, as
+  (`Wiki::direct_callers`: the distinct callers of the item and its twin, as
   `callers` lists them one level up, `None` at 0), which the line output
-  prints as `` [called by N: `callers`] `` after the signature. In any other
+  prints as `` [called by N: `callers`] `` after the signature, and, unless it is
+  test code itself, `tests`: those of the callers in test code, the first
+  `TESTS_SHOWN` (3) named on a `called in tests:` line under it. In any other
   query a missing definition line is appended to its page, or its page to
   the hits, and nothing moves: lifting named lines first cost three top-1
   answers on the search regression set, where the name was context. The
@@ -765,18 +770,28 @@ matching:
   query of names alone, `Wiki::in_other_kind` picks the `not_found` names a
   search of the other kind (`KindFilter::other`: `tests` for `code`, `code`
   for `tests`) would find (a definition on, or the module stem of, such a
-  page), and the line output opens with `<name>: in test pages only; use
-  kind "tests"` (or `in code pages only; use kind "code"`) in place of
-  `no indexed definition of`, then those names' definitions there
+  page), and the line output opens with `<name>: indexed definition in
+  test pages only; use kind "tests"`, or, when no item there has the name
+  (`Wiki::stems_only`), `<name>: no indexed definition, only the name of a
+  test file or folder; use kind "tests"` (`code` for `test` and `tests` the
+  other way round). Under `code`, `Wiki::held_in_code` looks for the name as
+  a whole word in the source of every non-test code page, and a hit adds the
+  count and up to three paths, `. 4 code files contain it: … — grep for it`:
+  the name may be a string the task is about. Without `kind` and under
+  `tests` the same count opens the answer for a name that is only a test or
+  docs file's (`Wiki::file_names_only`). Names with equal facts share
+  a line. These lines stand in place of
+  `no indexed definition of`; then come those names' definitions there
   (`Wiki::definitions_in`: `lift_names` under that kind, so the same cap and
   marker) and, under `code`, no ranked pages for them, the other names
   being answered as a query of their own, so one call gives the definition.
   A `not_found` name left over under any kind filter that `not_found` with
   no kind does not list (a `code:<lang>` or `docs` search for a name another
-  language defines, or a page's file stem) is `elsewhere`: `<name>: not in
-  the kind searched; search without kind` replaces `no indexed definition
-  of`, followed by `the pages below match its words` when the hits are the
-  ranked pages (`ranked` counts these names); the JSON first hit adds
+  language defines, or a page's file stem) is `elsewhere`: `<name>: no
+  indexed definition in the kind searched; search without kind` replaces
+  `no indexed definition of` (under `code` and `code:<lang>` with the same
+  files clause, `held_in_code`), followed by `the pages below match its
+  words` when the hits are the ranked pages (`ranked` counts these names); the JSON first hit adds
   `elsewhere`, and `pages_match_words` marks the first ranked page.
   Under `tests` the whole query still ranks the test pages, which follow
   under `the test pages below match its words`: the tests that mention a
@@ -791,7 +806,8 @@ matching:
   definitions, the other missing names, whether the hits are the ranked
   pages, the hits, the pointer); the JSON array keeps its fields and order
   and adds `more` to a capped symbol and `no_symbol`, `tests_only` or
-  `code_only`, `elsewhere`, `unindexed`, `tests_also_match` to its first hit. A file past
+  `code_only`, `file_name_only`, `in_code_files`, `elsewhere`, `unindexed`,
+  `tests_also_match` to its first hit. A file past
   `wiki_code::MEMBERS_PER_FILE` (2,000) C/C++ data members keeps none of
   them as items, and one past 2,000 enum values none of those (counted
   apart, so either set stays when only the other is past), and records the
@@ -858,7 +874,9 @@ farthest functions are cut, and a last
 **Callers** (`Wiki::callers`, `callers`) is the same walk over the
 `calls` edges turned around (`callers_index`, built in `Wiki::load`), one
 level by default, with test code last; each caller line ends with the
-`call_lines` of the call that reached it.
+`call_lines` of the call that reached it, the first 5
+(`SHOWN_CALL_LINES`) and `… +N more`. A cut answer ends by asking for a
+narrower question instead: the MCP schema of `callers` has no `max_tokens`.
 
 ## Extending: add a format extractor
 
@@ -1076,9 +1094,13 @@ their lines are the file's and test functions are items too, while
 stays `public` only if the stripped pass has it as public too, so a bare
 `pub fn` inside the test module reads private, as `## Exports` has it.
 
-Known gaps: a private `macro_rules!` is not an item (`rust_placement`
-rejects it before visibility is known), nor is a function in a Rust
-`extern` block; a JS/TS method of an exported class, or an exported
+A private `macro_rules!` (`Placement::Nested`), a C/C++ `#define`
+(`extract_cpp::is_macro`, capped apart like enumerators) and the flags of a
+`bitflags!` struct are nested values: found by exact name, in no outline,
+ranking nothing. `extract_rust::bitflags_items` reads the macro's token
+tree, which no query can; the structs in it are ordinary types.
+
+Known gaps: a function in a Rust `extern` block is not an item; a JS/TS method of an exported class, or an exported
 variable, reads `public: false` because no export pattern matches it; an
 object-literal or anonymous-class method is a free `fn`, its owner
 unknown; and the names of one multi-declarator statement share its range.

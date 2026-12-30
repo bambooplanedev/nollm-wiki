@@ -216,7 +216,7 @@ const SIGNATURE_BUDGET: usize = 1000;
 
 /// `sig` cut to `SIGNATURE_BUDGET` characters, with `…` when cut. Counts
 /// `chars()`, never bytes, so a multi-byte scalar is never split.
-fn bounded(sig: String) -> String {
+pub(super) fn bounded(sig: String) -> String {
     match sig.char_indices().nth(SIGNATURE_BUDGET) {
         Some((at, _)) => format!("{}…", &sig[..at]),
         None => sig,

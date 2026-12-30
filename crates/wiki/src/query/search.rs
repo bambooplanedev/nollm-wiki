@@ -257,7 +257,8 @@ impl Wiki {
     /// Of `names` (`not_found` for a `kind` search), those a search of
     /// `kind.other()` would find (a `code` search's names only tests define,
     /// a `tests` search's names only code defines), as a name or the file
-    /// stem of a page. Empty for a kind with no other.
+    /// stem of a page. Empty for a kind with no other. A name `code:<lang>`
+    /// misses but code in another language defines is not among them.
     pub fn in_other_kind(
         &self,
         names: &[String],
@@ -267,14 +268,59 @@ impl Wiki {
         let Some(other) = kind.and_then(KindFilter::other) else {
             return Vec::new();
         };
-        let other = Some(&other);
+        // All code, where `kind` is one language's.
+        let whole = other.other();
         names
             .iter()
             .filter(|n| {
-                !self.definitions(n, other, tag).is_empty()
-                    || !self.stem_pages(n, other, tag).is_empty()
+                self.not_found(n, Some(&other), tag).is_empty()
+                    && !self.not_found(n, whole.as_ref(), tag).is_empty()
             })
             .cloned()
+            .collect()
+    }
+
+    /// Of `names`, those that are only a file's or folder's name on the pages
+    /// of `kind`: no item there has them.
+    pub fn stems_only(
+        &self,
+        names: &[String],
+        kind: Option<&KindFilter>,
+        tag: Option<&str>,
+    ) -> Vec<String> {
+        names
+            .iter()
+            .filter(|n| {
+                self.definitions(n, kind, tag).is_empty()
+                    && !self.stem_pages(n, kind, tag).is_empty()
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Each of `names` that the source of a code page outside the tests
+    /// holds as a whole word, with the paths of all such pages, sorted. Only
+    /// `## Body` counts: another section may link the test page of that name.
+    pub fn held_in_code(&self, names: &[String]) -> Vec<(String, Vec<String>)> {
+        names
+            .iter()
+            .filter_map(|n| {
+                let mut paths: Vec<String> = self
+                    .entries
+                    .values()
+                    .filter(|e| !e.memory && e.shown(Some(&KindFilter::Code), None))
+                    .filter(|e| {
+                        let page = self.body(&e.id);
+                        holds(page, n)
+                            && crate::rewrite::parse_sections(page)
+                                .get("Body")
+                                .is_some_and(|b| holds(b, n))
+                    })
+                    .map(|e| e.path.clone())
+                    .collect();
+                paths.sort();
+                (!paths.is_empty()).then(|| (n.clone(), paths))
+            })
             .collect()
     }
 
@@ -439,8 +485,11 @@ impl Wiki {
                     line.hidden.clone_from(&hidden);
                 }
                 if only && matches!(i.kind, CodeItemKind::Fn | CodeItemKind::Method) && !i.nested {
-                    let n = self.caller_count(&e.path, i);
-                    line.called_by = (n > 0).then_some(n);
+                    let callers = self.direct_callers(&e.path, i);
+                    line.called_by = (!callers.is_empty()).then_some(callers.len());
+                    if !i.test {
+                        line.tests = callers.into_iter().filter(|c| c.test).cloned().collect();
+                    }
                 }
                 let at = hits.iter().position(|h| h.id == e.id).unwrap_or_else(|| {
                     hits.push(Hit::from_entry(e, 0.0, None));

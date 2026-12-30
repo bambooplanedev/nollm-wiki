@@ -189,7 +189,7 @@ for `W21` or `D12`), a match in the first cell first; a first line names the fal
 
 `wiki setup` makes the agents use the wiki on their own. Run it in the project root:
 
-    wiki setup [--agent claude,pi,cursor,codex] [--scope repo|local] [--hook | --no-hook] [--memory | --no-memory] [--remove] [--yes]
+    wiki setup [--agent claude,pi,cursor,codex] [--scope repo|local] [--hook | --no-hook] [--read-outline] [--memory | --no-memory] [--remove] [--yes]
 
 It compiles `.` into `.nollm-wiki`, then installs the MCP server (`wiki serve --source .`) and what tells
 each agent to use it. pi gets short navigation steps in `.pi/APPEND_SYSTEM.md`, which pi adds to
@@ -233,10 +233,19 @@ stderr and exits 0.
   or nothing matches, and never blocks a prompt. It is off by default because it still fires on
   about a third of chat prompts (see `docs/KNOWN_GAPS.md`). A run without `--hook` (`--no-hook` is
   the same) removes a hook an earlier setup wrote, matched exactly as `--remove` matches it, and
-  prints `removed <file> …: the prompt hint is off by default now; run setup again with --hook to
+  prints `removed <file> …: it is off by default; run setup again with --hook to
   keep it`; a file it cannot read is left and named (`left <file> as it is: …`) without failing the
   run. Re-run setup with `--hook` to keep it: setup does not remember the choice. A run
   limited to some agents (`--agent claude`) leaves the other agents' hook as it is.
+- `--read-outline` (pi only, off by default) writes `.pi/extensions/wiki-read/index.ts`. The first
+  time the model reads a code file of more than 400 lines whole, it gets the file's import lines and
+  its outline; reading the file again gives the text. A read with an offset and no limit gives 400
+  lines and the offset to go on from. Reads with a limit, short files and documents are untouched,
+  as are reads by a script of the model; a file changed since the index was written gives its text,
+  not an outline; without a wiki every read is as before. It is for models that read long files
+  whole, which some do for most of what they take in and others almost never. What was measured is
+  in `docs/KNOWN_GAPS.md`. Like `--hook`, the choice is not remembered: a run without it removes the
+  extension.
 - `--remove` deletes exactly what setup wrote, hooks included, and Codex's block only when it is
   exactly the one setup wrote (the file goes with it when nothing else is left in it, and `.codex/`
   after it). Ignore lines, `.nollm-wiki/` and memory notes stay.
@@ -635,7 +644,7 @@ clean directory.
   `#[cfg(test)]` code) stay under `code`. `code` and `tests` split the hits after scoring, so a page
   scores the same under either as in an unsplit search. When a test page would have been the first
   page of a `code` search, a last line says `tests also match; use kind "tests"` (not after a
-  `in test pages only` line).
+  `use kind "tests"` line for a name only tests have).
 - `--tag <tag>` — only pages carrying this tag (`#` and case ignored; `a` also matches `a/b`). With
   no query, lists every such page. A query, `--tag` or `--docs` is required.
 - `--docs <FILE>` (repeatable) — search the heading and bold-step labels of these Markdown files instead
@@ -667,12 +676,21 @@ name of the query is defined, the ranked pages follow and the line ends
 `; the pages below match its words` (`their words` for several names): they match the name's words,
 not the name. With `code`, a name
 defined only on test pages, or the module name of a test file only, gets
-`<name>: in test pages only; use kind "tests"` first instead, followed by those test definitions
-(the lines `tests` would give) and no ranked pages for it; with `tests`, a name only non-test code
-defines gets `<name>: in code pages only; use kind "code"` and its code definitions, then, unlike
+`<name>: indexed definition in test pages only; use kind "tests"` first instead (for a module name
+`<name>: no indexed definition, only the name of a test file or folder; use kind "tests"`), followed
+by those test definitions
+(the lines `tests` would give) and no ranked pages for it. When non-test code files hold the name as a
+whole word, that line ends `. 4 code files contain it: <path>, <path>, <path>, … — grep for it`. With
+`tests`, a name only non-test code
+defines gets `<name>: indexed definition in code pages only; use kind "code"` (or the module-name form) and its code definitions, then, unlike
 `code`, the test pages that rank for it under `the test pages below match its words`.
+Without `kind`, or with `tests`, a name that no item has and that is only a test or docs file's or folder's name gets
+`<name>: no indexed definition, only the name of a file or folder. 4 code files contain it: … — grep for it` above that page
+when non-test code files hold it as a whole word.
 Under any kind filter, a name the filter hides but another page defines (a `code:python` or `docs` search for a Rust function)
-(or a page's file stem) gets `<name>: not in the kind searched; search without kind`, never `no indexed definition of`; when
+(or a page's file stem) gets `<name>: no indexed definition in the kind searched; search without kind`, never `no indexed definition of`
+(with `code` or `code:<lang>`, when non-test code files hold the name as a whole word, that line ends with the same
+`. 4 code files contain it: … — grep for it`); when
 the ranked pages follow, `the pages below match its words` says they match the words, not the name.
 The answer for the other names comes after it, as if they were the whole query. A gtest test
 (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`, `TYPED_TEST_P`) is the item `Suite::Name`: `Name`,
@@ -687,7 +705,9 @@ generated register header) indexes none of them, nor a file with more than 2,000
 `<name>: members of <path> are not indexed (<N> there, more than 2000)` instead of
 `no indexed definition of`. In such a query a function or method line ends its signature with
 `` [called by N: `callers`] ``, N being how many functions `callers` lists for it (a C++ declaration's
-definition included), and has no note when N is 0. In any other query a definition the ranking missed
+definition included), and has no note when N is 0. When test code calls it directly, the next line is
+`called in tests: path:start-end  name; …`, up to three of them and `` (+N more: `callers`) ``; tests that
+reach it only through other functions are not named. In any other query a definition the ranking missed
 is added after its page's lines, or as a page after the hits; the order does not change. A Python
 function defined in another function's body is a symbol for `search` only: no `page` line, no export,
 no hint line, no call edge (its calls are its enclosing function's). A summary,
@@ -697,7 +717,9 @@ symbol `{path, start_line, end_line, name, signature, doc}`; a memory note adds 
 and, when they apply, `author`, `mine`, `edited` and `superseded_by`. The JSON answer is the line
 answer's: the other kind's definitions of a name only that kind defines come first, a symbol past the per-name cap
 adds `more: {count, pages, owned}` (the `+N more` line), and the first hit adds `no_symbol` and
-`tests_only`, `code_only` or `elsewhere` (lists of names), `unindexed` and `occurs_in` (`[{name, path}]`) and `tests_also_match: true` when
+`tests_only`, `code_only` or `elsewhere` (lists of names), `file_name_only`
+(those of them that only a file or folder has), `in_code_files`
+(`[{name, count, paths}]`, at most three paths), `unindexed` and `occurs_in` (`[{name, path}]`) and `tests_also_match: true` when
 the line answer has those lines; the first test page after a `tests` pointer's code definitions adds
 `pages_match_words: true` (the `the test pages below match its words` line).
 An answer with no hit is `[]` and carries none of them.
@@ -748,13 +770,20 @@ items, then docs, then imports, then trailing items, and a last line says what w
 below the page's size, a code page prints its budgeted outline instead; any other page is cut after
 whole lines.
 
+#### imports
+
+    wiki imports <FILE>
+
+Prints the import statements of a source file as written, each line with its number, those inside
+functions and tests too. It reads the file itself; no compiled wiki is needed.
+
 #### callers
 
     wiki callers [--depth N] [--max-tokens N] [--dir DIR] <ID> <SYMBOL>
 
 The functions that call function `<SYMBOL>` (`name` or `Owner::name`) on page `<ID>`, one
 `start-end  kind  Owner::name` line each, grouped by file and ending `calls f at L1, L2` with the
-lines that make the call; test code comes last. `--depth 2` adds the callers' callers; under
+lines that make the call (the first five, then `… +N more`); test code comes last. `--depth 2` adds the callers' callers; under
 `--max-tokens` the farthest callers are cut first.
 
 #### neighbors
@@ -901,7 +930,8 @@ A code page's body is its source; its symbols and line ranges are in `items.json
   scored, never shown), `public`, `test` (test code), `twin` for a paired C++ declaration or
   definition, and for a function `calls` (the `path:start-end` of the functions it calls) and
   `call_lines` (for each, the lines that call it). A shell file's calls outside any function hang
-  off a `top_level` item.
+  off a `top_level` item. A NUL byte precedes the JSON, so `grep -r` does not print the file; a JSON
+  parser must skip it (`tail -c +2 items.json | jq .`).
 - **`llms.txt`** — pages at or above the median PageRank under `## Docs`, the rest under
   `## Optional`. Each line carries the page summary cut to 160 characters.
 - **`AGENTS.md`** — where to start, how to fetch a neighborhood or a module's symbol map, and that

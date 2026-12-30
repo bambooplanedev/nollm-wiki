@@ -157,14 +157,16 @@ pub fn render_index_json(m: &Manifest) -> String {
 /// id, in id order, pages without items left out. A sidecar rather than a
 /// field of `index.json` entries, because items outweigh the rest of the
 /// catalog several times over and `index.json` is read whole. Compact, as
-/// only tools read it.
+/// only tools read it. The NUL byte before the JSON makes `grep -r` take the
+/// file for binary: it reports one short match, not the whole file as a line.
 pub fn render_items_json(entities: &BTreeMap<String, Entity>) -> String {
     let items: BTreeMap<&str, &[CodeItem]> = entities
         .iter()
         .filter(|(_, e)| !e.items.is_empty())
         .map(|(id, e)| (id.as_str(), e.items.as_slice()))
         .collect();
-    serde_json::to_string(&items).expect("items serialization is infallible")
+    let json = serde_json::to_string(&items).expect("items serialization is infallible");
+    format!("\0{json}")
 }
 
 pub fn render_index_md(m: &Manifest) -> String {
@@ -241,7 +243,7 @@ tree first — start here.\n\n\
 - All pages: `index.md` (human) / `index.json` (machine catalog: id, title, kind, summary, degree, neighbors).\n\
 - Machine map for tools: `llms.txt`.\n\
 - Get a page + its N-hop neighborhood: `wiki neighbors <id> --depth N`.\n\
-- Code symbols with their line ranges: `items.json` (keyed by page id).\n\
+- Code symbols with their line ranges: `items.json` (keyed by page id; skip its first byte, a NUL that keeps grep out).\n\
 - Look up names you already know with `wiki search \"<name> <name>\"`; put several in one query. Use `wiki page <id>` only to see every symbol of a module you have not seen (one line per symbol, `start-end kind signature`); `--full` for the whole page.\n\
 - What a function calls, through all levels: `wiki neighbors <id> --symbol <fn>`.\n\
 - Do not call grep, find or ls in the same turn as `search`: read its answer first.\n\

@@ -19,6 +19,10 @@ pub(crate) struct LangSpec {
     ///             @item match never contributes to exports, and a match
     ///             carries @def or @item, never both
     pub(crate) query_src: &'static str,
+    /// Whether a node is an import statement, whole: what `import_lines`
+    /// lists. Wider than `@import`, which takes only paths that can resolve.
+    /// Not a hook with a default: every language says it.
+    pub(crate) is_import: fn(Node, &str) -> bool,
     /// Keep a captured definition only if its @name text passes this filter.
     /// Used where the grammar can't express the gate structurally (Python's
     /// leading-underscore convention, Go's capitalized-identifier convention).
@@ -106,11 +110,13 @@ impl LangSpec {
         lang_name: &'static str,
         language: Language,
         query_src: &'static str,
+        is_import: fn(Node, &str) -> bool,
     ) -> Self {
         LangSpec {
             lang_name,
             language,
             query_src,
+            is_import,
             name_filter: |_| true,
             vis_filter: |_| true,
             strip_trailing: &[],
@@ -159,7 +165,7 @@ pub(crate) enum Placement {
     Nested,
 }
 
-pub(super) fn lang_for_ext(ext: &str) -> Option<LangSpec> {
+pub(crate) fn lang_for_ext(ext: &str) -> Option<LangSpec> {
     Some(match ext {
         "rs" => crate::formats::extract_rust::rust_spec(),
         "py" => crate::formats::extract_python::python_spec(),

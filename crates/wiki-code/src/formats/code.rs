@@ -16,11 +16,12 @@ use calls::{arity_of, attach_call_sites};
 pub(crate) use calls::{calls_at, import_aliases, is_function};
 use doc::{item_doc_line, item_doc_text, leading_doc};
 pub(crate) use doc::{plain_comment_text, plain_doc};
+pub(crate) use lang::lang_for_ext;
+use lang::QUERIES;
 pub use lang::{
     ext_of, handles, is_cpp, is_cpp_fragment, is_shell, shell_shebang, source_rank,
     validate_queries, CODE_EXTENSIONS, SHEBANG_HEAD,
 };
-use lang::{lang_for_ext, QUERIES};
 pub(crate) use lang::{LangSpec, Lead, Placement};
 pub(crate) use signature::is_comment_kind;
 use signature::{build_signature, shared_declaration_signature};
@@ -651,28 +652,19 @@ fn extract_code(ext: &str, text: &str, pre_parsed: Option<Tree>) -> Option<CodeI
     // and an @item pattern, and a JS @def (the `export_statement`) and its
     // @item (the declaration) share one name node.
     let mut items: BTreeMap<usize, (CodeItem, Option<Def>)> = BTreeMap::new();
-    // C/C++ data member declarators seen; past `MEMBERS_PER_FILE` none is
+    // The names seen of each capped kind (`capped_kind`), by start byte, so a
+    // file with two trees counts each once. Past `MEMBERS_PER_FILE` none is
     // built, since none will be kept.
-    let mut members = 0;
-    // Enumerators, counted apart, and their items' keys.
-    let mut enumerators = 0;
-    let mut enumerator_keys = BTreeSet::new();
+    let mut seen: [BTreeSet<usize>; 3] = Default::default();
     for (source, t) in sources.iter().enumerate() {
         let text = t.text();
         let mut cursor = QueryCursor::new();
         let mut matches = cursor.matches(query, t.tree().root_node(), text.as_bytes());
         while let Some(m) = matches.next() {
             let parts = split_captures(m, &idx, text, &mut imports);
-            if parts.name.is_some() && parts.item.is_some_and(|i| i.kind() == "field_declaration") {
-                members += 1;
-                if members > MEMBERS_PER_FILE {
-                    continue;
-                }
-            }
-            if let Some(n) = parts.name.filter(|_| parts.item.is_some_and(is_enum_value)) {
-                enumerators += 1;
-                enumerator_keys.insert(n.start_byte());
-                if enumerators > MEMBERS_PER_FILE {
+            if let Some((k, n)) = parts.item.and_then(capped_kind).zip(parts.name) {
+                seen[k].insert(n.start_byte());
+                if seen[k].len() > MEMBERS_PER_FILE {
                     continue;
                 }
             }
@@ -742,24 +734,30 @@ fn extract_code(ext: &str, text: &str, pre_parsed: Option<Tree>) -> Option<CodeI
             merge_item(&mut items, item);
         }
     }
-    // Data members (C/C++ only) and enum values are nested values; each
-    // kind past the cap keeps none.
-    let members = if spec.lang_name == "cpp" { members } else { 0 };
-    let over = |n: usize| n > MEMBERS_PER_FILE;
-    if over(members) || over(enumerators) {
-        items.retain(|key, (i, _)| {
-            let counted = if enumerator_keys.contains(key) {
-                enumerators
-            } else {
-                members
+    if spec.lang_name == "rust" {
+        for (key, item, range) in super::extract_rust::bitflags_items(tree.root_node(), text) {
+            if item.nested {
+                seen[2].insert(key);
+            } else if item.public {
+                let (n, sig) = (item.name.clone(), item.signature.clone());
+                collected.push((n.clone(), ItemKind::FreeDef, n, sig));
+            }
+            let def = Def {
+                source: main,
+                start_byte: range.start,
+                end_byte: range.end,
             };
-            !(i.nested && i.kind == CodeItemKind::Value && over(counted))
-        });
+            items.insert(key, (item, Some(def)));
+        }
     }
-    let members_unindexed = [members, enumerators]
-        .into_iter()
-        .filter(|&n| over(n))
-        .sum();
+    // Each kind past the cap keeps none. A data member's item may be keyed by
+    // a name inside its declarator, so a key not seen is a member's.
+    let over = |n: usize| n > MEMBERS_PER_FILE;
+    items.retain(|key, (i, _)| {
+        let kind = seen.iter().find(|s| s.contains(key)).unwrap_or(&seen[0]);
+        !(i.nested && i.kind == CodeItemKind::Value && over(kind.len()))
+    });
+    let members_unindexed = seen.iter().map(BTreeSet::len).filter(|&n| over(n)).sum();
     let (mut items, mut defs): (Vec<CodeItem>, Vec<Option<Def>>) = items.into_values().unzip();
     sort_items(&mut items, &mut defs);
     if spec.lang_name == "shell" && tree.root_node().has_error() {
@@ -840,6 +838,17 @@ fn extract_code(ext: &str, text: &str, pre_parsed: Option<Tree>) -> Option<CodeI
     })
 }
 
+/// Source text as a signature on one line, within the budget every signature has.
+pub(crate) fn one_line_signature(source: &str) -> String {
+    signature::bounded(source.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Sets an item's `doc` and `doc_text` from its raw doc.
+pub(crate) fn set_doc(item: &mut CodeItem, raw: &str) {
+    item.doc = item_doc_line(raw);
+    item.doc_text = item_doc_text(raw, item.doc.as_deref());
+}
+
 /// Items in (start line, end line, name) order, each def kept with its item.
 /// The sort is stable, as the one over the items alone was.
 fn sort_items(items: &mut Vec<CodeItem>, defs: &mut Vec<Option<Def>>) {
@@ -887,7 +896,7 @@ fn name_text<'a>(name: Node, text: &'a str) -> Option<&'a str> {
 /// comment trailing code (`int n; ///< Count.`, `var n = 5 // the limit`)
 /// belongs to that code, so the lead walk must not read it as the next
 /// item's doc, whatever its marker says.
-fn opens_its_line(node: Node, text: &str) -> bool {
+pub(crate) fn opens_its_line(node: Node, text: &str) -> bool {
     let before = text.get(..node.start_byte()).unwrap_or_default();
     let line_start = before.rfind('\n').map_or(0, |i| i + 1);
     before[line_start..].trim().is_empty()
@@ -945,9 +954,11 @@ fn code_item<'t>(
         .child_by_field_name("declaration")
         .filter(|_| def.kind() == "export_statement")
         .unwrap_or(def);
-    // A C/C++ data member or an enum's value: a value `search` finds by its
-    // exact name only.
+    // A C/C++ data member, an enum's value, a `#define` or a private Rust
+    // macro: a value `search` finds by its exact name only.
     let member = is_enum_value(def)
+        || super::extract_cpp::is_macro(def)
+        || (def.kind() == "macro_definition" && !public)
         || (spec.lang_name == "cpp" && super::extract_cpp::names_data_member(def, name));
     // An error after a data member's name means the grammar misread it:
     // `int Box::* pm;` names `Box`, `int *RESTRICT slots;` names `RESTRICT`.
@@ -1085,7 +1096,7 @@ fn code_item<'t>(
         signature,
         start_line: first.start_position().row + 1,
         end_line: last_row(top) + 1,
-        doc: raw_doc.as_deref().and_then(item_doc_line),
+        doc: None,
         doc_text: None,
         public: public && !member,
         twin: None,
@@ -1116,9 +1127,9 @@ fn code_item<'t>(
             _ => None,
         },
     };
-    item.doc_text = raw_doc
-        .as_deref()
-        .and_then(|r| item_doc_text(r, item.doc.as_deref()));
+    if let Some(raw) = &raw_doc {
+        set_doc(&mut item, raw);
+    }
     if let Some((suite, test)) = (spec.lang_name == "cpp")
         .then(|| super::extract_cpp::gtest_names(def, text))
         .flatten()
@@ -1127,6 +1138,17 @@ fn code_item<'t>(
         item.owner = Some(suite.to_string());
     }
     Some((name.start_byte(), item, def))
+}
+
+/// The kinds of nested value `MEMBERS_PER_FILE` caps, each apart: a C/C++
+/// data member 0, an enum's value 1, a `#define` 2 (as a `bitflags!` flag).
+fn capped_kind(item: Node) -> Option<usize> {
+    match item.kind() {
+        "field_declaration" => Some(0),
+        _ if is_enum_value(item) => Some(1),
+        _ if super::extract_cpp::is_macro(item) => Some(2),
+        _ => None,
+    }
 }
 
 /// An enum's value: a C/C++ enumerator, a Rust variant, a TS enum member

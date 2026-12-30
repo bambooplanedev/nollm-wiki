@@ -53,6 +53,22 @@ per question is noise-level: treat single results as anecdotes.
   A setup run without `--hook` removes a hook an earlier setup wrote; the
   choice is not remembered, so an opted-in project needs `--hook` on every
   setup run.
+- **The read outline is for pi, and its own effect is not known.**
+  `--read-outline` was measured only together with other changes to the
+  wiki, on one 31B model. Against an earlier wiki on nine tasks, two runs
+  each: input tokens 0.79, calls 1.39, time 1.15 (geometric means). Against
+  no wiki on four other tasks, two runs each: input tokens 0.65, turns
+  1.21, time 0.80. Too few runs to say anything about solved tasks. In
+  earlier runs whole reads of files over 400 lines were 58% of what that
+  model took in, 13% and 2% for two others, so it is off by default. The
+  400 lines and the 4,000-token outline were not tuned. The measured version
+  also repeated the line ranges the searches had listed; that is dropped. In
+  the measured version one run used a type its file does not import: a large
+  file's outline drops the imports, and `page` lists modules, not names. The
+  file's import lines now stand above the outline as written, from
+  `wiki imports`: a dynamic `import()`, C++ `import <x>;` and `export import` are
+  not among them, and C includes come without their `#if`. Claude Code, Codex
+  and Cursor have no counterpart.
 - **The hook trades tools for hints.** With the prompt hook the agent
   reads the injected lines and almost never calls a tool, so a wrong hint
   line is not corrected by a search. Measured 2026-10-28 with
@@ -202,8 +218,8 @@ per question is noise-level: treat single results as anecdotes.
   A one-letter shell global (`I`) is not found and gets no `no indexed definition of` line: a one-letter word is not identifier-shaped.
   A name the other side of the test split defines is not called missing
   (`code` points to `tests` and `tests` to `code`, with the definitions); under any
-  other kind filter a name held elsewhere gets `not in the kind searched;
-  search without kind` and, with ranked pages, `the pages below match its words`, without its definitions.
+  other kind filter a name held elsewhere gets `no indexed definition in
+  the kind searched; search without kind` and, with ranked pages, `the pages below match its words`, without its definitions.
   A gtest test is found as `Suite::Name` only in the five plain macro forms
   over two bare names; a test from another framework's macro, a macro
   wrapping `TEST`, or a parameterized instance name (`Inst/Suite.Name/0`)
@@ -223,7 +239,7 @@ per question is noise-level: treat single results as anecdotes.
   A name with more than 3 definitions shows 3, one per page first, and a
   `+N more named …` line that counts the rest but does not list them.
   `--format json` stays an array of hits, so the answer-level fields
-  (`no_symbol`, `tests_only`, `code_only`, `elsewhere`, `tests_also_match`) ride on its first hit and
+  (`no_symbol`, `tests_only`, `code_only`, `file_name_only`, `in_code_files`, `elsewhere`, `tests_also_match`) ride on its first hit and
   an answer with no hit (`[]`) loses them. On the 2026-11-11 bench replay
   of 137 definition greps, one search with all names found 344 of 371
   defined names (113 before exact names, 329 before nested Python functions);
@@ -320,8 +336,12 @@ per question is noise-level: treat single results as anecdotes.
 
 ## Extraction
 
-- **Items:** a private `macro_rules!` is not an item, nor is a function in
-  a Rust `extern` block. A JS/TS method of an exported class, or an
+- **Items:** a function in a Rust `extern` block is not an item. A private
+  `macro_rules!`, a C/C++ `#define` and a `bitflags!` flag are found by
+  their exact name only and stand in no outline; a `#define` with neither
+  value nor parameters (an include guard, a switch) is none, and a file
+  with more than 2,000 of them indexes none. What other macros declare
+  (`lazy_static!`, `thread_local!`) is not read. A JS/TS method of an exported class, or an
   exported variable, reads `public: false`. An object-literal or
   anonymous-class method is a free `fn` with no owner. The names of one
   multi-declarator statement share its line range. JS/TS values inside a

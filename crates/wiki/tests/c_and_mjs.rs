@@ -13,7 +13,8 @@ fn names(items: &serde_json::Value, id: &str) -> Vec<String> {
 }
 
 fn items(out: &std::path::Path) -> serde_json::Value {
-    serde_json::from_str(&fs::read_to_string(out.join("items.json")).unwrap()).unwrap()
+    let text = fs::read_to_string(out.join("items.json")).unwrap();
+    serde_json::from_str(text.trim_start_matches('\0')).unwrap()
 }
 
 #[test]

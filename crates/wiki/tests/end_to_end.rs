@@ -21,7 +21,8 @@ fn compiles_a_small_corpus_and_emits_artifacts() {
     assert_eq!(result.pages_total, 2);
     assert!(output.join("alpha.md").exists());
     assert!(output.join("index.json").exists());
-    assert_eq!(fs::read_to_string(output.join("items.json")).unwrap(), "{}");
+    let items = fs::read_to_string(output.join("items.json")).unwrap();
+    assert_eq!(items, "\0{}");
     assert!(output.join("llms.txt").exists());
     assert!(output.join("AGENTS.md").exists());
     let alpha = fs::read_to_string(output.join("alpha.md")).unwrap();
@@ -793,7 +794,9 @@ fn items_json_round_trips() {
     let out = dir.path().join("out");
     compile(&input, &out, &CompileOptions::default()).unwrap();
     let json = fs::read_to_string(out.join("items.json")).unwrap();
-    let back: BTreeMap<String, Vec<CodeItem>> = serde_json::from_str(&json).unwrap();
+    // The NUL keeps `grep -r` from printing the file.
+    let json = json.strip_prefix('\0').expect("a leading NUL");
+    let back: BTreeMap<String, Vec<CodeItem>> = serde_json::from_str(json).unwrap();
     // `arity` serves call matching only and is not written.
     let mut fresh = CodeExtractor.extract("a.rs", src).items;
     for i in &mut fresh {

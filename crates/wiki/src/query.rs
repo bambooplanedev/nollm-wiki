@@ -287,6 +287,8 @@ pub struct SymbolLine {
     /// How many functions call it, as `callers` lists them one level up;
     /// set on a function's line in a query of names alone, when any does.
     pub called_by: Option<usize>,
+    /// Of those, the ones in test code, when the function is not.
+    pub tests: Vec<Caller>,
     /// On the last line shown for a queried name: the definitions of that
     /// name `DEFINITIONS_PER_NAME` left out.
     pub hidden: Option<Hidden>,
@@ -428,7 +430,8 @@ impl Wiki {
     /// Load a compiled output directory: reads `index.json` for metadata +
     /// adjacency and reads every page body from `<id>.md` once; a page whose
     /// file is missing has no body. `items.json` is read the same way: missing
-    /// or invalid means no items.
+    /// or invalid means no items. Its leading NUL (`render_items_json`) is
+    /// optional: older wikis have none.
     pub fn load(dir: &Path) -> Result<Wiki, std::io::Error> {
         let file = dir.join("index.json");
         let hint = format!("run `wiki compile <input> {}`", dir.display());
@@ -459,7 +462,7 @@ impl Wiki {
         let items: Option<BTreeMap<String, Vec<CodeItem>>> =
             std::fs::read_to_string(dir.join("items.json"))
                 .ok()
-                .and_then(|t| serde_json::from_str(&t).ok());
+                .and_then(|t| serde_json::from_str(t.trim_start_matches('\0')).ok());
         let has_items = items.is_some();
         let items = items.unwrap_or_default();
         let symbol_fields = entries

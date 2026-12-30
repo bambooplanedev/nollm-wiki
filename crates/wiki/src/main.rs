@@ -84,6 +84,11 @@ enum Command {
         #[arg(long, help = DIR_HELP)]
         dir: Option<PathBuf>,
     },
+    /// Print a source file's import statements as written, each line with its number.
+    Imports {
+        /// Path of the file; no compiled wiki is needed.
+        file: PathBuf,
+    },
     /// List the functions that call a function on a page.
     Callers {
         /// Page id, title or source path.
@@ -193,6 +198,9 @@ enum Command {
         /// No prompt hook (the default): one an earlier setup wrote is removed.
         #[arg(long)]
         no_hook: bool,
+        /// pi: answer the first whole read of a long code file with its outline (off by default).
+        #[arg(long)]
+        read_outline: bool,
         /// Undo what setup wrote (ignore lines and `.nollm-wiki/` stay).
         #[arg(long)]
         remove: bool,
@@ -395,6 +403,18 @@ fn main() -> Result<()> {
                 println!("{}", pack.text);
             }
         }
+        Command::Imports { file } => {
+            let text = std::fs::read(&file).with_context(|| format!("read {}", file.display()))?;
+            let text = String::from_utf8_lossy(&text);
+            let ranges = wiki_code::import_lines(&file.to_string_lossy(), &text)
+                .with_context(|| format!("no grammar for {}", file.display()))?;
+            let lines: Vec<&str> = text.lines().collect();
+            let shown: std::collections::BTreeSet<usize> =
+                ranges.into_iter().flat_map(|(a, b)| a..=b).collect();
+            for n in shown {
+                println!("{n}: {}", lines[n - 1].trim_end());
+            }
+        }
         Command::Callers {
             id,
             symbol,
@@ -582,6 +602,7 @@ fn main() -> Result<()> {
             scope,
             hook,
             no_hook: _,
+            read_outline,
             remove,
             memory: _,
             no_memory,
@@ -599,11 +620,15 @@ fn main() -> Result<()> {
                     a => a,
                 },
             };
+            if read_outline && !remove && !agents.contains(&Agent::Pi) {
+                anyhow::bail!("--read-outline is for pi, which is not set up here; add --agent pi");
+            }
             let none = agents.is_empty();
             let opts = SetupOptions {
                 agents,
                 scope,
                 hook,
+                read_outline,
                 remove,
                 memory: !no_memory,
             };

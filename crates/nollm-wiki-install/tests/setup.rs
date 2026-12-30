@@ -92,9 +92,19 @@ fn setup_passes_the_choices_to_each_module() {
         f.logged()[2..],
         ["wiki setup --scope local --no-hook --memory"]
     );
-    let out = f.setup(&["--modules", "wiki", "--scope", "repo", "--hook"]);
+    let out = f.setup(&[
+        "--modules",
+        "wiki",
+        "--scope",
+        "repo",
+        "--hook",
+        "--read-outline",
+    ]);
     assert!(out.status.success(), "{}", stderr(&out));
-    assert_eq!(f.logged()[3..], ["wiki setup --scope repo --hook --memory"]);
+    assert_eq!(
+        f.logged()[3..],
+        ["wiki setup --scope repo --hook --read-outline --memory"]
+    );
     usage(
         &f.setup(&["--scope", "repo", "--hook", "--no-hook"]),
         "cannot be used with",
@@ -325,7 +335,7 @@ fn no_hook_reaches_plaz_too() {
 #[test]
 fn setup_memory_without_wiki_is_usage() {
     let f = installed(LOGS, "wiki,plaz");
-    for flag in ["--memory", "--no-memory", "--hook"] {
+    for flag in ["--memory", "--no-memory", "--hook", "--read-outline"] {
         let out = f.setup(&["--modules", "plaz", "--scope", "repo", flag]);
         usage(
             &out,

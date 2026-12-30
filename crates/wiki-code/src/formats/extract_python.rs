@@ -140,7 +140,17 @@ pub(crate) fn python_spec() -> LangSpec {
         item_lead: python_lead,
         body_doc: python_body_doc,
         shape: python_shape,
-        ..LangSpec::base("python", tree_sitter_python::LANGUAGE.into(), QUERY)
+        ..LangSpec::base(
+            "python",
+            tree_sitter_python::LANGUAGE.into(),
+            QUERY,
+            |n, _| {
+                matches!(
+                    n.kind(),
+                    "import_statement" | "import_from_statement" | "future_import_statement"
+                )
+            },
+        )
     }
 }
 

@@ -490,6 +490,20 @@ fn search_without_items_json_has_no_symbol_lines() {
     }
 }
 
+/// A wiki compiled before `items.json` opened with a NUL byte still loads.
+#[test]
+fn items_json_loads_with_and_without_its_leading_nul() {
+    let (_dir, _, out) = common::compiled(&[("lib.rs", "pub fn alpha_beta() {}\n")]);
+    let new = Wiki::load(&out).unwrap();
+    assert_eq!(new.items("lib").len(), 1);
+
+    let text = fs::read_to_string(out.join("items.json")).unwrap();
+    let bare = text.strip_prefix('\0').expect("a leading NUL");
+    fs::write(out.join("items.json"), bare).unwrap();
+    let old = Wiki::load(&out).unwrap();
+    assert_eq!(old.items("lib"), new.items("lib"));
+}
+
 /// Compiles `files` (relative path, contents) and loads the wiki.
 fn code_fixture(files: &[(&str, &str)]) -> (tempfile::TempDir, Wiki) {
     common::compiled_wiki(files)
@@ -830,6 +844,7 @@ fn search_lines_keeps_one_line_per_hit_and_symbol() {
             nested: false,
             also: None,
             called_by: None,
+            tests: Vec::new(),
             hidden: None,
         }],
     };
@@ -1311,6 +1326,25 @@ fn callers_list_one_level_by_default_with_tests_last() {
     );
 }
 
+/// A caller with many call lines shows the first five and counts the rest;
+/// the callers and their ranges all stay, and the index keeps every line.
+#[test]
+fn callers_show_the_first_five_lines_of_a_call() {
+    let call = "    target();\n";
+    let src = format!(
+        "pub fn target() {{}}\npub fn five() {{\n{}}}\npub fn seven() {{\n{}}}\n",
+        call.repeat(5),
+        call.repeat(7)
+    );
+    let (_dir, w) = code_fixture(&[("src/lib.rs", src.as_str())]);
+    assert_eq!(
+        w.callers("lib", "target", Some(1), None).unwrap(),
+        "callers of target  src/lib.rs:1-1 — 2 functions in 1 files\nsrc/lib.rs\n  2-8  fn  five  calls target at 3, 4, 5, 6, 7\n  9-17  fn  seven  calls target at 10, 11, 12, 13, 14, … +2 more\n"
+    );
+    let seven = w.items("lib").iter().find(|i| i.name == "seven").unwrap();
+    assert_eq!(seven.call_lines, [(10..=16).collect::<Vec<usize>>()]);
+}
+
 const CALLBACK_TS: &str = "export function renderCartLine(x: number): string {\n  return String(x);\n}\nexport function renderCart(xs: number[]): string {\n  return xs.map(renderCartLine).join(\",\");\n}\n";
 
 #[test]
@@ -1340,7 +1374,11 @@ fn empty_callers_say_what_is_not_seen() {
         .unwrap()
         .contains("not seen"));
     let cut = w.callers("lib", "target", Some(1), Some(1)).unwrap();
-    assert!(cut.contains("more functions — pass max_tokens"), "{cut}");
+    assert!(
+        cut.ends_with("more functions — narrow with Owner::name or a smaller depth, or grep for target in one folder\n"),
+        "{cut}"
+    );
+    assert!(!cut.contains("max_tokens"), "{cut}");
     assert!(!cut.contains("not seen"), "{cut}");
 }
 
@@ -2961,6 +2999,88 @@ fn word_and_mixed_queries_get_no_note() {
     }
 }
 
+/// `run_step`, called by one function and by `n` tests of `tests/steps.rs`.
+fn tested_fixture(n: usize) -> (tempfile::TempDir, Wiki) {
+    let tests: Vec<String> = (1..=n)
+        .map(|k| format!("#[test]\nfn step_{k}() {{ run_step(); }}\n"))
+        .collect();
+    code_fixture(&[
+        (
+            "src/a.rs",
+            "pub fn run_step() {}\npub fn call_one() { run_step(); }\npub fn lone_step() {}\n",
+        ),
+        ("tests/steps.rs", &tests.concat()),
+    ])
+}
+
+#[test]
+fn a_name_query_names_the_tests_that_call_a_function() {
+    let (_d, w) = tested_fixture(2);
+    let out = wiki::serve::search_lines(&w.search("run_step", None, 10));
+    assert!(
+        out.contains(
+            "[called by 3: `callers`]\n    called in tests: tests/steps.rs:1-2  step_1; tests/steps.rs:3-4  step_2\n"
+        ),
+        "{out}"
+    );
+    // Neither a function no test calls nor a query of words gets the line.
+    for q in ["lone_step", "call_one", "where is run_step called"] {
+        let out = wiki::serve::search_lines(&w.search(q, None, 10));
+        assert!(!out.contains("called in tests"), "{q}: {out}");
+    }
+}
+
+#[test]
+fn past_three_tests_the_line_says_how_many_more() {
+    let (_d, w) = tested_fixture(5);
+    let out = wiki::serve::search_lines(&w.search("run_step", None, 10));
+    assert!(out.contains("  step_3 (+2 more: `callers`)\n"), "{out}");
+    assert!(!out.contains("step_4"), "{out}");
+}
+
+#[test]
+fn a_function_that_is_test_code_gets_no_tests_line() {
+    let (_d, w) = code_fixture(&[(
+        "tests/steps.rs",
+        "fn set_up() {}\n#[test]\nfn step_one() { set_up(); }\n",
+    )]);
+    let out = wiki::serve::search_lines(&w.search("set_up", None, 10));
+    assert!(out.contains("[called by 1: `callers`]"), "{out}");
+    assert!(!out.contains("called in tests"), "{out}");
+}
+
+#[test]
+fn a_declaration_and_its_definition_name_their_tests_once() {
+    let (_d, w) = code_fixture(&[
+        ("src/step.h", "void run_step();\n"),
+        ("src/step.cpp", "#include \"step.h\"\nvoid run_step() {}\n"),
+        (
+            "tests/test_step.cpp",
+            "#include \"../src/step.h\"\nTEST(Step, Runs) { run_step(); }\n",
+        ),
+    ]);
+    let out = wiki::serve::search_lines(&w.search("run_step", None, 10));
+    assert_eq!(out.matches("[called by 1: `callers`]").count(), 2, "{out}");
+    assert_eq!(out.matches("called in tests:").count(), 1, "{out}");
+}
+
+#[test]
+fn two_functions_with_the_same_tests_each_name_them() {
+    let (_d, w) = code_fixture(&[
+        ("src/a.rs", "pub fn run_step() {}\npub fn stop_step() {}\n"),
+        (
+            "tests/s.rs",
+            "#[test]\nfn both_steps() { run_step(); stop_step(); }\n",
+        ),
+    ]);
+    let out = wiki::serve::search_lines(&w.search("run_step stop_step", None, 10));
+    assert_eq!(
+        out.matches("called in tests: tests/s.rs").count(),
+        2,
+        "{out}"
+    );
+}
+
 /// `N` of a `callers` answer one level up: `callers of … — N functions`.
 fn callers_count(w: &Wiki, id: &str, name: &str) -> usize {
     let out = w.callers(id, name, Some(1), None).unwrap();
@@ -3218,7 +3338,7 @@ fn a_gtest_test_is_found_by_name_suite_and_both() {
     for q in ["PostsTwice", "LedgerSuite.PostsTwice", "LedgerSuite"] {
         let t = wiki::serve::search_text(&w, q, code, None, Some(10));
         assert!(
-            t.contains(": in test pages only; use kind \"tests\"\n"),
+            t.contains(": indexed definition in test pages only; use kind \"tests\"\n"),
             "{q}: {t}"
         );
         assert!(t.contains(line), "{q}: {t}");
@@ -3255,7 +3375,8 @@ fn a_gtest_test_named_like_a_function_leaves_it_its_calls_and_name() {
     assert!(callers.contains("EngineSuite::run_engine "), "{callers}");
     let t = wiki::serve::search_text(&w, "run_engine", None, None, Some(10));
     assert!(t.contains("  src/strings.cpp:3-3  run_engine  "), "{t}");
-    assert!(!t.contains("EngineSuite::run_engine"), "{t}");
+    // Named as its caller, never listed as its definition.
+    assert!(!t.contains("\n  tests/test_strings.cpp"), "{t}");
     let t = wiki::serve::search_text(&w, "run_engine", Some(&KindFilter::Tests), None, Some(10));
     assert!(t.contains("EngineSuite::run_engine"), "{t}");
     let t = wiki::serve::search_text(&w, "TrimTwice", None, None, Some(10));
@@ -3288,7 +3409,9 @@ fn a_dotted_name_is_qualified_for_code_only_and_echoed_as_typed() {
         Some(10),
     );
     assert!(
-        t.starts_with("LedgerSuite.PostsTwice: in test pages only; use kind \"tests\"\n"),
+        t.starts_with(
+            "LedgerSuite.PostsTwice: indexed definition in test pages only; use kind \"tests\"\n"
+        ),
         "{t}"
     );
 }
@@ -3323,7 +3446,7 @@ fn a_dotted_word_ranks_pages_as_typed() {
     ]);
     let t = wiki::serve::search_text(&w, "Gauge.level", Some(&KindFilter::Tests), None, Some(10));
     assert!(
-        t.starts_with("Gauge.level: in code pages only; use kind \"code\"\n"),
+        t.starts_with("Gauge.level: indexed definition in code pages only; use kind \"code\"\n"),
         "{t}"
     );
     assert!(t.contains("  src/gauge.h:2-2  Gauge::level  "), "{t}");
@@ -3372,7 +3495,7 @@ fn a_dotted_word_only_tests_define_keeps_its_code_pages() {
         Some(10),
     );
     assert!(
-        t.starts_with("GaugeSuite.Resets: in test pages only; use kind \"tests\"\n"),
+        t.starts_with("GaugeSuite.Resets: indexed definition in test pages only; use kind \"tests\". 1 code file contains it: src/panel.cpp — grep for it\n"),
         "{t}"
     );
     let (pointer, ranked) = t

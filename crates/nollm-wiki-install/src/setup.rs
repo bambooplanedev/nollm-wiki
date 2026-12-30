@@ -88,6 +88,7 @@ pub(super) fn setup(a: SetupArgs) -> Result<()> {
         (a.no_memory, "--no-memory"),
         (a.agent.is_some(), "--agent"),
         (a.hook, "--hook"),
+        (a.read_outline, "--read-outline"),
     ] {
         if given && !wiki {
             let why = format!("{flag} applies to wiki, which is not chosen");
@@ -156,6 +157,9 @@ pub(super) fn setup(a: SetupArgs) -> Result<()> {
         }
         if is_wiki && a.hook {
             args.push("--hook");
+        }
+        if is_wiki && a.read_outline {
+            args.push("--read-outline");
         }
         if a.no_hook && (is_wiki || name == "plaz") {
             args.push("--no-hook");

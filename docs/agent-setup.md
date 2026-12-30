@@ -44,7 +44,8 @@ keep `.nollm-wiki/` out of git. Two scopes: `repo` writes the files for the whol
 puts the ignore line in `.gitignore`; `local` is for this checkout only, with the ignore lines in
 `.git/info/exclude` (for Claude Code the server goes in Claude's own local config). The prompt hook
 (`.claude/settings.local.json` or `.claude/settings.json`, `.pi/extensions/wiki-hint/`) is written
-only with `--hook`, and a run without it removes one an earlier setup wrote.
+only with `--hook`, and a run without it removes one an earlier setup wrote. The same holds for pi's
+read extension (`.pi/extensions/wiki-read/`) and `--read-outline`.
 
 After they answer, in the project root run:
 

@@ -151,3 +151,159 @@ fn comment_text_strips_the_markers_of_each_language() {
         assert_eq!(s.comment_text(n), want, "{path}");
     }
 }
+
+/// One source per language: every line is an import but those with the word
+/// "prose".
+const IMPORTS: &[(&str, &str)] = &[
+    (
+        "a.rs",
+        r#"use a::{ // (
+    b::{C, D as E},
+    f,
+};
+pub(crate) use g::*;
+extern crate alloc as al;
+#[cfg(unix)]
+#[rustfmt::skip]
+use x::y;
+cfg_if! { if #[cfg(prose)] {
+    use m::{
+        n,
+    };
+} } // prose
+macro_rules! prose { () => {
+    use $crate::prose;
+} } // prose
+// use prose;
+const PROSE: &str = "
+use prose::p;
+"; // prose
+fn prose() {
+    use local::Only;
+} // prose
+#[cfg(test)] mod prose {
+    use super::*;
+} // prose
+"#,
+    ),
+    (
+        "a.py",
+        r#""""prose
+import prose
+""" # prose
+from __future__ import annotations
+import numpy as np, os
+from typing import (
+    Any,
+    Optional as Opt,  # (
+)
+from . import *
+from q import a, \
+    b
+def prose():
+    import lazy  # why
+"#,
+    ),
+    (
+        "a.go",
+        r#"package prose
+import (
+	al "a/b"
+	_ `raw/x`
+)
+import . "one"
+// import "prose"
+"#,
+    ),
+    (
+        "a.cpp",
+        r#"#include <a.h>
+#ifdef PROSE
+#  include "x(1).h"
+#else // prose
+#include_next <y.h>
+#endif // prose
+import std;
+using namespace foo;
+using Bar::Baz;
+namespace fs = std::filesystem;
+using Prose = int;
+#define PROSE 1
+"#,
+    ),
+    (
+        "a.ts",
+        r#"import def, { a as b } from "x";
+import type { T } from "t";
+import {
+  one as uno,
+} from "many";
+import "side";
+import old = require("old");
+const { r } = require("r").inner;
+old = require("again");
+wrap(require("w"));
+import A = NS.B;
+export { q } from "q";
+export * from "all";
+export { prose };
+const prose = 1;
+"#,
+    ),
+    (
+        "a.sh",
+        r#"source ./lib.sh
+. "$D/x.sh"
+builtin source y.sh
+X=1 command . z.sh
+# source prose
+source_prose x
+"#,
+    ),
+    (
+        "a.vue",
+        r#"<template><p>import prose from "p"</p></template>
+<script lang="ts">// prose
+import A from "./A.vue";
+</script><!-- prose -->
+<script setup lang="ts">// prose
+import { b } from "b";
+</script><!-- prose -->
+"#,
+    ),
+];
+
+#[test]
+fn every_language_lists_its_import_statements_whole() {
+    for (file, src) in IMPORTS {
+        let lines: Vec<&str> = src.lines().collect();
+        let got: Vec<&str> = import_lines(file, src)
+            .unwrap()
+            .into_iter()
+            .flat_map(|(first, last)| &lines[first - 1..last])
+            .copied()
+            .collect();
+        let want: Vec<&str> = lines
+            .iter()
+            .filter(|l| !l.to_lowercase().contains("prose"))
+            .copied()
+            .collect();
+        assert_eq!(got, want, "{file}");
+    }
+    assert_eq!(import_lines("notes.md", "import x"), None);
+}
+
+/// A comment between an attribute and its `use` does not hide the attribute.
+#[test]
+fn an_import_starts_at_its_first_attribute() {
+    let src = "// top\n#[cfg(unix)]\n// why\nuse x::y;\n// apart\nuse z::w;\n";
+    assert_eq!(import_lines("a.rs", src), Some(vec![(2, 4), (6, 6)]));
+}
+
+/// Braces an `#if` splits give two trees; an include in both is listed once.
+#[test]
+fn a_file_with_two_trees_lists_an_import_once() {
+    let src = "#include <a.h>\nint f(int a) {\n#ifdef X\n  if (a) {\n#else\n  if (!a) {\n#endif\n    return 1;\n  }\n  return 0;\n}\n#include \"b.h\"\n";
+    assert_eq!(analyze("a.cpp", src).unwrap().sources.len(), 2);
+    assert_eq!(import_lines("a.cpp", src), Some(vec![(1, 1), (12, 12)]));
+}

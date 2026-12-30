@@ -120,10 +120,14 @@ pub fn memory_prefix(o: &Origin) -> String {
     format!("memory ({})", o.label())
 }
 
+/// Most tests a function's `called in tests` line names.
+const TESTS_SHOWN: usize = 3;
+
 /// Render search hits as the default line output: `id  path  [date  ]title — summary`
 /// per page, then one `  path:start-end  name  signature  — doc` line per
 /// symbol (`SymbolLine::called_by` adds `  [called by N: callers]`, callers in backticks,
-/// before the doc; a function with exactly one other definition elsewhere adds
+/// before the doc, and `SymbolLine::tests` the line
+/// `    called in tests: path:start-end  name; …`; a function with exactly one other definition elsewhere adds
 /// `    also defined: path:start-end  name`; the last line shown for a name
 /// past `DEFINITIONS_PER_NAME` adds `    +N more named <name> …`), or
 /// the snippet (four-space indent) when the page has no symbols. A summary,
@@ -141,6 +145,7 @@ pub fn search_lines(hits: &[Hit]) -> String {
         .flat_map(|h| &h.symbols)
         .map(|s| (&s.path, s.start_line, s.end_line))
         .collect();
+    let mut tested = std::collections::HashSet::new();
     for h in hits {
         if h.memory {
             let said = h.summary.as_deref().filter(|s| !s.trim().is_empty());
@@ -188,6 +193,23 @@ pub fn search_lines(hits: &[Hit]) -> String {
                 out.push_str(&format!("  — {}", clip(d, LINE_CHARS)));
             }
             out.push('\n');
+            if !s.tests.is_empty() {
+                let named: Vec<String> = s
+                    .tests
+                    .iter()
+                    .take(TESTS_SHOWN)
+                    .map(|c| format!("{}  {}", c.span(), c.name))
+                    .collect();
+                let more = match s.tests.len() - named.len() {
+                    0 => String::new(),
+                    n => format!(" (+{n} more: `callers`)"),
+                };
+                let line = format!("    called in tests: {}{more}\n", named.join("; "));
+                // A declaration and its definition have the same callers.
+                if tested.insert((&s.name, line.clone())) {
+                    out.push_str(&line);
+                }
+            }
             if let Some((p, a, b, name)) = &s.also {
                 if !shown.contains(&(p, *a, *b)) {
                     out.push_str(&format!("    also defined: {p}:{a}-{b}  {name}\n"));
@@ -230,6 +252,9 @@ fn kind_words(other: &KindFilter) -> (&'static str, &'static str) {
     }
 }
 
+/// Most paths an answer names of the code files that hold a name.
+const HELD_PATHS: usize = 3;
+
 /// What a `search` answers, which its line and JSON renderings share.
 struct Answer {
     /// Names a page whose members were not indexed holds, with that page's
@@ -238,6 +263,16 @@ struct Answer {
     /// Names defined only in the other kind (`Wiki::in_other_kind`): on
     /// test pages for a `code` search, outside them for a `tests` one.
     other_only: Vec<String>,
+    /// Of `other_only`, those that are only a file's or folder's name there
+    /// (`Wiki::stems_only`).
+    stems_only: Vec<String>,
+    /// Without `kind` or under `tests`, names that are only a test or docs
+    /// file's (`Wiki::stems_only`) and that code holds.
+    file_names: Vec<String>,
+    /// Of `other_only` and `elsewhere` in a `code` search, and `file_names`,
+    /// those the source of a code file holds as a word, with the files
+    /// (`Wiki::held_in_code`).
+    held: Vec<(String, Vec<String>)>,
     /// That kind (`KindFilter::other`).
     other: Option<KindFilter>,
     /// Their definitions there (`Wiki::definitions_in`).
@@ -303,6 +338,10 @@ fn answer(
         }
         _ => Vec::new(),
     };
+    let stems_only = match &other {
+        Some(o) => as_typed(w.stems_only(&other_only, Some(o), tag)),
+        None => Vec::new(),
+    };
     let missing: Vec<String> = missing
         .into_iter()
         .filter(|n| !other_only.contains(n))
@@ -340,14 +379,31 @@ fn answer(
     let ranked = !missing.is_empty() || kept > 0 || !elsewhere.is_empty();
     let ranked = ranked && missing.len() + kept + elsewhere.len() == name_count;
     let missing = as_typed(missing);
-    let elsewhere = as_typed(elsewhere);
+    let mut elsewhere = as_typed(elsewhere);
+    let other_only = as_typed(other_only);
+    let mut file_names = Vec::new();
+    let held = match (&other, kind) {
+        (Some(KindFilter::Tests), _) => w.held_in_code(&[&other_only[..], &elsewhere].concat()),
+        (_, None | Some(KindFilter::Tests)) => {
+            let no_code = w.not_found(q, Some(&KindFilter::Code), tag);
+            let held = w.held_in_code(&w.stems_only(&no_code, None, tag));
+            file_names = held.iter().map(|(n, _)| n.clone()).collect();
+            // One line a name: no kind has more than the file of that name.
+            elsewhere.retain(|n| !file_names.contains(n));
+            held
+        }
+        _ => Vec::new(),
+    };
     let shown: Vec<&Hit> = other_hits.iter().chain(&hits).collect();
     let occurs = w.occurs_in(&missing, &shown);
     Answer {
         unindexed,
         tests_cut: tests_cut && other_only.is_empty(),
         kept,
-        other_only: as_typed(other_only),
+        other_only,
+        stems_only,
+        file_names,
+        held,
         other,
         other_hits,
         missing,
@@ -359,10 +415,13 @@ fn answer(
 }
 
 /// The default line answer to a `search`: for a query of names alone, a
-/// line sending names only the other kind defines to that kind (`code` to
-/// `tests`, `tests` to `code`), with their definitions there, then a line for names the kind
-/// filter hides that another page holds (`elsewhere`), then a line naming the names no item defines, saying the
-/// pages below match their words when they are the ranked pages; then
+/// line sending names only the other kind has to that kind (`code` to
+/// `tests`, `tests` to `code`), saying whether it defines them or only names
+/// a file so and which code files still hold them, with their definitions
+/// there, then a line for names the kind filter hides that another page
+/// holds (`elsewhere`), with the code files that hold them under `code`, then
+/// a line naming the names no item defines, saying the pages below match
+/// their words when they are the ranked pages; then
 /// `search_lines` of the hits, and a last line when a test page ranked
 /// first under `code`.
 pub fn search_text(
@@ -380,12 +439,19 @@ pub fn search_text(
             wiki_code::MEMBERS_PER_FILE
         );
     }
+    out += &name_lines(&a.file_names, &a.held, |_| {
+        "no indexed definition, only the name of a file or folder".to_string()
+    });
     if let (false, Some(other)) = (a.other_only.is_empty(), &a.other) {
         let (pages, kind) = kind_words(other);
-        out += &format!(
-            "{}: in {pages} pages only; use kind \"{kind}\"\n",
-            a.other_only.join(", ")
-        );
+        out += &name_lines(&a.other_only, &a.held, |n| {
+            let fact = if a.stems_only.iter().any(|s| s == n) {
+                format!("no indexed definition, only the name of a {pages} file or folder")
+            } else {
+                format!("indexed definition in {pages} pages only")
+            };
+            format!("{fact}; use kind \"{kind}\"")
+        });
         out += &search_lines(&a.other_hits);
         if a.missing.is_empty() && a.ranked && !a.hits.is_empty() {
             let whose = if a.other_only.len() == 1 {
@@ -403,10 +469,9 @@ pub fn search_text(
         }
     }
     if !a.elsewhere.is_empty() {
-        out += &format!(
-            "{}: not in the kind searched; search without kind\n",
-            a.elsewhere.join(", ")
-        );
+        out += &name_lines(&a.elsewhere, &a.held, |_| {
+            "no indexed definition in the kind searched; search without kind".to_string()
+        });
         if a.missing.is_empty() && a.other_only.is_empty() && a.ranked && !a.hits.is_empty() {
             let whose = if a.elsewhere.len() == 1 {
                 "its"
@@ -450,10 +515,57 @@ pub fn search_text(
     out
 }
 
+/// `<names>: <fact>` lines, in query order: names with the same fact share a
+/// line, one that code holds (`held`) has its own, with `held_words`.
+fn name_lines(
+    names: &[String],
+    held: &[(String, Vec<String>)],
+    fact: impl Fn(&str) -> String,
+) -> String {
+    let mut lines: Vec<(Vec<&str>, String)> = Vec::new();
+    for n in names {
+        let mut fact = fact(n);
+        let held = held.iter().find(|(h, _)| h == n);
+        if let Some((_, paths)) = held {
+            fact += &held_words(paths);
+        }
+        let same = lines.iter().position(|(_, f)| held.is_none() && *f == fact);
+        match same {
+            Some(k) => lines[k].0.push(n.as_str()),
+            None => lines.push((vec![n.as_str()], fact)),
+        }
+    }
+    let mut out = String::new();
+    for (names, fact) in lines {
+        out += &format!("{}: {fact}\n", names.join(", "));
+    }
+    out
+}
+
+/// `. 2 code files contain it: a.rs, b.rs — grep for it`.
+fn held_words(paths: &[String]) -> String {
+    let files = if paths.len() == 1 {
+        "file contains"
+    } else {
+        "files contain"
+    };
+    let more = if paths.len() > HELD_PATHS {
+        ", …"
+    } else {
+        ""
+    };
+    let shown = paths[..paths.len().min(HELD_PATHS)].join(", ");
+    format!(
+        ". {} code {files} it: {shown}{more} — grep for it",
+        paths.len()
+    )
+}
+
 /// `search_text`'s answer as `search_json`: the other kind's definitions,
 /// then the hits, the first ranked test page after them marked
 /// `pages_match_words: true`. The first hit adds `no_symbol` and
-/// `tests_only`, `code_only` or `elsewhere` (name lists) and
+/// `tests_only`, `code_only` or `elsewhere` (name lists), `file_name_only`
+/// (those of them no item defines), `in_code_files` (count and first paths) and
 /// `tests_also_match: true` when the line answer has those lines; an answer
 /// with no hit has nowhere to put them.
 pub fn search_json_text(
@@ -497,6 +609,20 @@ pub fn search_json_text(
         }
         if let (false, Some(other)) = (a.other_only.is_empty(), &a.other) {
             first[format!("{}_only", kind_words(other).1)] = a.other_only.into();
+        }
+        if !a.stems_only.is_empty() {
+            first["file_name_only"] = a.stems_only.into();
+        }
+        if !a.held.is_empty() {
+            let h: Vec<_> = a
+                .held
+                .iter()
+                .map(|(name, paths)| {
+                    let shown = &paths[..paths.len().min(HELD_PATHS)];
+                    serde_json::json!({"name": name, "count": paths.len(), "paths": shown})
+                })
+                .collect();
+            first["in_code_files"] = h.into();
         }
         if a.tests_cut {
             first["tests_also_match"] = true.into();

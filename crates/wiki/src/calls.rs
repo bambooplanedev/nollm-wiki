@@ -169,6 +169,21 @@ pub(crate) fn callers_index<'a>(
     index
 }
 
+/// Most call lines `callers` prints of one caller; generated dispatch code
+/// has hundreds. `Caller::lines` and `items.json` keep them all.
+const SHOWN_CALL_LINES: usize = 5;
+
+/// `3, 9, 12`, past `SHOWN_CALL_LINES` ending `, … +N more`.
+fn call_lines(lines: &[usize]) -> String {
+    let shown = lines.len().min(SHOWN_CALL_LINES);
+    let at: Vec<String> = lines[..shown].iter().map(usize::to_string).collect();
+    let more = match lines.len() - shown {
+        0 => String::new(),
+        n => format!(", … +{n} more"),
+    };
+    at.join(", ") + &more
+}
+
 impl Wiki {
     /// What function `symbol` on page `id` calls, directly and through its
     /// callees, to `depth` calls deep (no limit when `None`): one line per
@@ -200,19 +215,20 @@ impl Wiki {
         self.call_walk(id, symbol, depth, max_tokens, true)
     }
 
-    /// How many functions call item `it` on the page at `path`, as
+    /// The functions that call item `it` on the page at `path`, as
     /// `callers` lists them one level up: its twin's callers count too, and
-    /// neither half counts as its own caller.
-    pub(crate) fn caller_count(&self, path: &str, it: &CodeItem) -> usize {
+    /// neither half counts as its own caller. Each once, tests last.
+    pub(crate) fn direct_callers(&self, path: &str, it: &CodeItem) -> Vec<&Caller> {
         let roots: Vec<String> = std::iter::once(it.span(path))
             .chain(it.twin.clone())
             .collect();
-        let by: BTreeSet<String> = roots
+        let by: BTreeMap<_, &Caller> = roots
             .iter()
-            .flat_map(|s| self.callers_of(s).iter().map(Caller::span))
-            .filter(|s| !roots.contains(s))
+            .flat_map(|s| self.callers_of(s))
+            .filter(|c| !roots.contains(&c.span()))
+            .map(|c| ((c.test, &c.path, c.start_line, c.end_line), c))
             .collect();
-        by.len()
+        by.into_values().collect()
     }
 
     /// `calls`, or with `up` `callers`.
@@ -279,9 +295,9 @@ impl Wiki {
             let next: Vec<String> = if up {
                 let callers = self.callers_of(&s);
                 for c in callers.iter().filter(|c| !c.lines.is_empty()) {
-                    let at: Vec<String> = c.lines.iter().map(usize::to_string).collect();
-                    via.entry(c.span())
-                        .or_insert_with(|| format!("  calls {} at {}", it.name, at.join(", ")));
+                    via.entry(c.span()).or_insert_with(|| {
+                        format!("  calls {} at {}", it.name, call_lines(&c.lines))
+                    });
                 }
                 callers.iter().map(Caller::span).collect()
             } else {
@@ -349,10 +365,16 @@ impl Wiki {
         };
         let total = token_estimate(&full);
         let marker = |n: usize| {
-            format!(
-                "… {} more functions — pass max_tokens: {total} for all\n",
-                order.len() - n
-            )
+            let left = order.len() - n;
+            // The MCP `callers` schema has no `max_tokens` to advise.
+            if up {
+                format!(
+                    "… {left} more functions — narrow with Owner::name or a smaller depth, or grep for {} in one folder\n",
+                    roots[0].name
+                )
+            } else {
+                format!("… {left} more functions — pass max_tokens: {total} for all\n")
+            }
         };
         // The longest prefix of the walk that fits with its marker (more
         // lines never cost less); the header and the marker are kept even

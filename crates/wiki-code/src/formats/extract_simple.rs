@@ -24,7 +24,33 @@ fn ecma_spec(lang_name: &'static str, language: Language, query_src: &'static st
         // class reads private: a known gap. Only an `export` @def is public.
         query_gates_visibility: true,
         shape: ecma_shape,
-        ..LangSpec::base(lang_name, language, query_src)
+        ..LangSpec::base(lang_name, language, query_src, is_ecma_import)
+    }
+}
+
+/// `import …`, `export … from`, `const x = require(…)`.
+fn is_ecma_import(node: Node, text: &str) -> bool {
+    match node.kind() {
+        "import_statement" | "import_alias" => true,
+        // Anywhere else than in a declaration: `x = require(…)`, `f(require(…))`.
+        "call_expression" => node
+            .child_by_field_name("function")
+            .is_some_and(|f| &text[f.byte_range()] == "require"),
+        "export_statement" => node.child_by_field_name("source").is_some(),
+        "lexical_declaration" | "variable_declaration" => {
+            node.children(&mut node.walk()).any(|d| {
+                let mut value = d.child_by_field_name("value");
+                // `require("x").y`, `require("x")(y)`
+                while let Some(inner) = value.and_then(|v| {
+                    v.child_by_field_name("object")
+                        .or_else(|| v.child_by_field_name("function"))
+                }) {
+                    value = Some(inner);
+                }
+                value.is_some_and(|v| &text[v.byte_range()] == "require")
+            })
+        }
+        _ => false,
     }
 }
 
@@ -176,7 +202,9 @@ pub(crate) fn go_spec() -> LangSpec {
         sig_start: go_sig_start,
         item_lead: go_lead,
         shape: go_shape,
-        ..LangSpec::base("go", tree_sitter_go::LANGUAGE.into(), QUERY)
+        ..LangSpec::base("go", tree_sitter_go::LANGUAGE.into(), QUERY, |n, _| {
+            n.kind() == "import_declaration"
+        })
     }
 }
 
