@@ -23,8 +23,18 @@ pub(crate) fn shell_spec() -> LangSpec {
     LangSpec {
         item_lead: shell_lead,
         fixed_signature: |_, name| Some(format!("{name}()")),
-        ..LangSpec::base("shell", tree_sitter_bash::LANGUAGE.into(), QUERY)
+        ..LangSpec::base("shell", tree_sitter_bash::LANGUAGE.into(), QUERY, is_import)
     }
+}
+
+/// `source f`, `. f`, `builtin source f`.
+fn is_import(node: Node, text: &str) -> bool {
+    let mut words = text[node.byte_range()].split_whitespace();
+    node.kind() == "command"
+        && matches!(
+            words.find(|w| *w != "builtin"),
+            Some("source" | "." | "\\.")
+        )
 }
 
 /// A `#` comment line is a doc line; a shebang, a divider (no letters or

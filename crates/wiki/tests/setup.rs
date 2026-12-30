@@ -2458,7 +2458,7 @@ fn setup_read_outline_is_off_by_default_and_undone_exactly() {
     assert!(!r.join(PI_READ_EXT).exists());
     f.setup(&on).success();
     let text = read(&r.join(PI_READ_EXT));
-    assert!(text.contains("execFileSync(\"wiki\", ["), "{text}");
+    assert!(text.contains("execFileSync(\"wiki\", args"), "{text}");
     assert!(!text.contains("<cmd>") && !text.contains("<out>") && !text.contains("<ext>"));
     let ex = read(&r.join(".git/info/exclude"));
     assert!(ex.lines().any(|x| x == "/.pi/extensions/wiki-read/"));
@@ -2537,6 +2537,16 @@ fn the_read_outline_extension_answers_a_long_read_once() {
         .collect::<Vec<_>>()
         .concat();
     fs::write(r.join("src/regs.h"), regs).unwrap();
+    let methods = (0..420)
+        .map(|i| {
+            format!(
+                "    pub fn m{i}(&self) {{\n        let a_long_name = {i} + {i} + {i};\n    }}\n"
+            )
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    let owner = format!("use std::fmt;\nimpl imports {{\n{methods}}}\n");
+    fs::write(r.join("src/owner.rs"), owner).unwrap();
     // A folder with a wiki of its own, beside `src`.
     fs::create_dir_all(r.join("other/.nollm-wiki")).unwrap();
     fs::write(r.join("other/.nollm-wiki/items.json"), "").unwrap();

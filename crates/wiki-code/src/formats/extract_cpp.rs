@@ -198,7 +198,23 @@ pub(crate) fn cpp_spec() -> LangSpec {
         item_lead: cpp_lead,
         shape: cpp_shape,
         elide_body: |k| matches!(k, "field_declaration_list" | "enumerator_list"),
-        ..LangSpec::base("cpp", tree_sitter_cpp::LANGUAGE.into(), QUERY)
+        ..LangSpec::base("cpp", tree_sitter_cpp::LANGUAGE.into(), QUERY, is_import)
+    }
+}
+
+/// `#include` and its kin, `using namespace`, `using a::b`, a namespace alias.
+/// The grammar has no modules: `import std;` reads as a declaration.
+fn is_import(node: Node, text: &str) -> bool {
+    match node.kind() {
+        "preproc_include" | "using_declaration" | "namespace_alias_definition" => true,
+        "preproc_call" => node.child_by_field_name("directive").is_some_and(|d| {
+            let name = text[d.byte_range()].trim_start_matches('#').trim_start();
+            matches!(name, "include_next" | "import")
+        }),
+        "declaration" => node
+            .child_by_field_name("type")
+            .is_some_and(|t| &text[t.byte_range()] == "import"),
+        _ => false,
     }
 }
 

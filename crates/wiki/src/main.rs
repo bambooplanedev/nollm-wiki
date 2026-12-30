@@ -84,6 +84,11 @@ enum Command {
         #[arg(long, help = DIR_HELP)]
         dir: Option<PathBuf>,
     },
+    /// Print a source file's import statements as written, each line with its number.
+    Imports {
+        /// Path of the file; no compiled wiki is needed.
+        file: PathBuf,
+    },
     /// List the functions that call a function on a page.
     Callers {
         /// Page id, title or source path.
@@ -396,6 +401,16 @@ fn main() -> Result<()> {
                     .neighbors(&rid, depth.unwrap_or(1), &budget)
                     .context("unknown id")?;
                 println!("{}", pack.text);
+            }
+        }
+        Command::Imports { file } => {
+            let text = std::fs::read(&file).with_context(|| format!("read {}", file.display()))?;
+            let text = String::from_utf8_lossy(&text);
+            let ranges = wiki_code::import_lines(&file.to_string_lossy(), &text)
+                .with_context(|| format!("no grammar for {}", file.display()))?;
+            let lines: Vec<&str> = text.lines().collect();
+            for n in ranges.into_iter().flat_map(|(first, last)| first..=last) {
+                println!("{n}: {}", lines[n - 1].trim_end());
             }
         }
         Command::Callers {

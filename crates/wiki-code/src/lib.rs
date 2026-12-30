@@ -13,6 +13,7 @@
 //!   preprocessor-split braces has two sources and can list a function once
 //!   per tree, the first-tree item with empty `call_sites`. Give
 //!   [`Source::calls_at`] only nodes of that same source;
+//! - [`import_lines`]: where a file's import statements stand;
 //! - [`model`]: the item types;
 //! - [`walk`]: the source tree walk ([`walk::walk`], [`walk::Walked`],
 //!   [`walk::SourceFile`], [`walk::SKIPPED_DIRS`], [`walk::pruned_dir`];
@@ -59,7 +60,7 @@ mod formats {
 }
 mod summary;
 
-pub use analyze::{analyze, Analyzed, Call, Def, Source};
+pub use analyze::{analyze, import_lines, Analyzed, Call, Def, Source};
 pub use formats::code::{
     extract, handles, is_cpp, is_cpp_fragment, CodeFile, CodeUnit, MEMBERS_PER_FILE,
 };

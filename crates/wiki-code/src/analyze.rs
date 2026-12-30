@@ -49,6 +49,40 @@ pub struct Call {
     pub end_byte: usize,
 }
 
+/// The lines of a file's import statements, first and last (1-based), in
+/// order: at any depth, in test code and in every preprocessor branch, a Rust
+/// one with its attributes. `None` for a file with no grammar.
+pub fn import_lines(rel_path: &str, text: &str) -> Option<Vec<(usize, usize)>> {
+    let ext = match code::ext_of(rel_path) {
+        e if e.is_empty() && code::shell_shebang(text.as_bytes()) => "sh".to_string(),
+        e => e,
+    };
+    let is_import = code::lang_for_ext(&ext)?.is_import;
+    let mut found = std::collections::BTreeSet::new();
+    for source in &analyze(rel_path, text)?.sources {
+        // A stack, not recursion: a long expression nests as deep as it is long.
+        let mut nodes = vec![source.tree().root_node()];
+        while let Some(node) = nodes.pop() {
+            if !is_import(node, source.text()) {
+                nodes.extend(node.children(&mut node.walk()));
+                continue;
+            }
+            let mut first = node;
+            while let Some(a) = first
+                .prev_sibling()
+                .filter(|a| a.kind() == "attribute_item")
+            {
+                first = a;
+            }
+            let (start, end) = (first.start_position().row, node.end_position());
+            // A directive's node ends after its line break.
+            let last = end.row - usize::from(end.column == 0 && end.row > start);
+            found.insert((start + 1, last + 1));
+        }
+    }
+    Some(found.into_iter().collect())
+}
+
 /// One tree the items came from, with the text its nodes index: the file's
 /// text, or a component's script view (markup blanked in place). A C/C++
 /// tree of the first preprocessor branch carries the copy it was parsed

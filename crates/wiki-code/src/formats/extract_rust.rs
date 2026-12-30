@@ -273,7 +273,9 @@ pub(crate) fn rust_spec() -> LangSpec {
         // decides it; an @item-only match is private or restricted.
         query_gates_visibility: true,
         shape: rust_shape,
-        ..LangSpec::base("rust", tree_sitter_rust::LANGUAGE.into(), QUERY)
+        ..LangSpec::base("rust", tree_sitter_rust::LANGUAGE.into(), QUERY, |n, _| {
+            matches!(n.kind(), "use_declaration" | "extern_crate_declaration")
+        })
     }
 }
 
