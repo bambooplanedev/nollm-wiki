@@ -261,6 +261,32 @@ impl Report<'_> {
         Ok(present)
     }
 
+    /// `file_item` for a file only `flag` asks for (`on`): a run without it takes out the one an
+    /// earlier setup wrote, leaves an edited one, and does not fail over a file it cannot check.
+    fn opt_in(
+        &mut self,
+        root: &Path,
+        file: &str,
+        what: &str,
+        (on, flag): (bool, &str),
+        change: impl Fn(bool) -> std::io::Result<Outcome>,
+    ) -> Result<bool, WikiError> {
+        if on || self.remove {
+            let remove = self.remove;
+            return self.file_item(root, file, what, || change(remove));
+        }
+        if !(self.guard_tracked && tracked(root, file)) {
+            match change(true) {
+                Ok(Outcome::Done) => self.line(&format!(
+                    "removed {what}: it is off by default; run setup again with {flag} to keep it"
+                ))?,
+                Ok(_) => {}
+                Err(e) => self.line(&format!("left {file} as it is: cannot check it ({e})"))?,
+            }
+        }
+        Ok(false)
+    }
+
     /// Reports one outcome; `true` when the item is in place (written or already there).
     fn item(&mut self, what: &str, r: std::io::Result<Outcome>) -> Result<bool, WikiError> {
         let r = r?;
@@ -740,37 +766,29 @@ pub fn run(root: &Path, opts: &SetupOptions, out: &mut dyn Write) -> Result<bool
         } else {
             format!("{file} prompt hook")
         };
-        if opts.hook || opts.remove {
-            if r.file_item(root, file, &what, || hook(opts.remove))? && (pi || local) {
-                ignore.push(if pi {
-                    "/.pi/extensions/wiki-hint/".into()
-                } else {
-                    format!("/{file}")
-                });
-            }
-        } else if !(r.guard_tracked && tracked(root, file)) {
-            // A file this run would not otherwise write is left and named without failing the
-            // run.
-            match hook(true) {
-                Ok(Outcome::Done) => r.line(&format!(
-                    "removed {what}: the prompt hint is off by default now; run setup again \
-                     with --hook to keep it"
-                ))?,
-                Ok(_) => {}
-                Err(e) => {
-                    let item = if pi {
-                        "wiki hook for pi"
-                    } else {
-                        "wiki prompt hook"
-                    };
-                    r.line(&format!(
-                        "left {file} as it is: cannot check it for {item} ({e})"
-                    ))?;
-                }
-            }
+        if r.opt_in(root, file, &what, (opts.hook, "--hook"), hook)? && (pi || local) {
+            ignore.push(if pi {
+                "/.pi/extensions/wiki-hint/".into()
+            } else {
+                format!("/{file}")
+            });
         }
         if pi {
-            read_outline(root, &mut r, opts, cmds, &mut ignore)?;
+            let path = root.join(PI_READ_FILE);
+            let own: Vec<String> = cmds.iter().map(|c| pi_extension(PI_READ, c)).collect();
+            let own: Vec<&str> = own.iter().map(String::as_str).collect();
+            let what = format!("{PI_READ_FILE} read outline for pi");
+            let change = |remove: bool| {
+                if remove {
+                    edit::remove_file(root, &path, &own)
+                } else {
+                    edit::write_file(&path, &own)
+                }
+            };
+            let on = (opts.read_outline, "--read-outline");
+            if r.opt_in(root, PI_READ_FILE, &what, on, change)? {
+                ignore.push("/.pi/extensions/wiki-read/".into());
+            }
         }
         // Relies on: inside the pi iteration only pi's own items are written.
         r.wrote_pi |= pi && r.wrote > wrote;
@@ -809,42 +827,6 @@ pub fn run(root: &Path, opts: &SetupOptions, out: &mut dyn Write) -> Result<bool
         r.line(&codex::hint(root))?;
     }
     Ok(r.ok)
-}
-
-/// pi's read extension: written with `--read-outline`; `--remove`, and a run without the flag,
-/// take out exactly the one setup wrote.
-fn read_outline(
-    root: &Path,
-    r: &mut Report,
-    opts: &SetupOptions,
-    cmds: &[&str],
-    ignore: &mut Vec<String>,
-) -> Result<(), WikiError> {
-    let path = root.join(PI_READ_FILE);
-    let own: Vec<String> = cmds.iter().map(|c| pi_extension(PI_READ, c)).collect();
-    let own: Vec<&str> = own.iter().map(String::as_str).collect();
-    let what = format!("{PI_READ_FILE} read outline for pi");
-    if opts.read_outline || opts.remove {
-        let change = || {
-            if opts.remove {
-                edit::remove_file(root, &path, &own)
-            } else {
-                edit::write_file(&path, &own)
-            }
-        };
-        if r.file_item(root, PI_READ_FILE, &what, change)? {
-            ignore.push("/.pi/extensions/wiki-read/".into());
-        }
-    } else if path.exists() && !(r.guard_tracked && tracked(root, PI_READ_FILE)) {
-        match edit::remove_file(root, &path, &own) {
-            Ok(Outcome::Done) => r.line(&format!(
-                "removed {what}: it is off by default; run setup again with --read-outline to keep it"
-            ))?,
-            Ok(_) => r.line(&format!("left {PI_READ_FILE} as it is: setup did not write this text"))?,
-            Err(e) => r.line(&format!("left {PI_READ_FILE} as it is: {e}"))?,
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

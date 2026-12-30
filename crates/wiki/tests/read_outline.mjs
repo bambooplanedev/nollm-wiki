@@ -16,10 +16,8 @@ const read = (p, extra = {}, body = text(p)) => result("read", { path: p, ...ext
 const long = "src/long.rs";
 
 fresh();
-result("mcp__wiki__search", {}, "long  src/long.rs  Long\n  src/long.rs:5-7  step_1  pub fn step_1()\n");
 const outline = read(long);
 assert.match(outline, /^\[wiki: outline\] src\/long\.rs has \d+ lines/);
-assert.match(outline, /Listed by wiki search:\n  5-7  step_1/);
 assert.match(outline, /pub fn step_9\b/);
 assert.equal(read(long), text(long)); // asked again: the text
 assert.equal(read("src/lib.rs"), text("src/lib.rs")); // short
@@ -55,12 +53,6 @@ assert.equal(asked({ path: "long.rs", offset: 9 }, {}, `${cwd}/src`), undefined)
 assert.equal(asked({ path: `../${long}`, offset: 9 }, {}, `${cwd}/other`), undefined); // outside the project
 
 assert.equal(read("long.rs"), text("long.rs")); // ignored by git: not src/long.rs's outline
-
-fresh();
-const search = "long  src/long.rs  Long\n  src/long.rs:5-7  step_1  pub fn step_1()\n";
-result("mcp__wiki__search", {}, search);
-result("edit", { path: long }, "ok");
-assert.doesNotMatch(read(long), /Listed by wiki search/); // the lines may have moved
 
 fresh();
 writeFileSync(`${cwd}/${long}`, `// new\n${text(long)}`);

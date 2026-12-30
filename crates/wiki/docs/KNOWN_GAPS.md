@@ -61,7 +61,8 @@ per question is noise-level: treat single results as anecdotes.
   1.21, time 0.80. Too few runs to say anything about solved tasks. In
   earlier runs whole reads of files over 400 lines were 58% of what that
   model took in, 13% and 2% for two others, so it is off by default. The
-  400 lines and the 4,000-token outline were not tuned. Claude Code, Codex
+  400 lines and the 4,000-token outline were not tuned. The measured version
+  also repeated the line ranges the searches had listed; that is dropped. Claude Code, Codex
   and Cursor have no counterpart.
 - **The hook trades tools for hints.** With the prompt hook the agent
   reads the injected lines and almost never calls a tool, so a wrong hint

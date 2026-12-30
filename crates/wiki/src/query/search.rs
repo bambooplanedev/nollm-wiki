@@ -268,48 +268,33 @@ impl Wiki {
         let Some(other) = kind.and_then(KindFilter::other) else {
             return Vec::new();
         };
+        // All code, where `kind` is one language's.
         let whole = other.other();
-        let other = Some(&other);
         names
             .iter()
             .filter(|n| {
-                !self.definitions(n, other, tag).is_empty()
-                    || !self.stem_pages(n, other, tag).is_empty()
-            })
-            .filter(|n| {
-                kind == whole.as_ref() || !self.not_found(n, whole.as_ref(), tag).is_empty()
+                self.not_found(n, Some(&other), tag).is_empty()
+                    && !self.not_found(n, whole.as_ref(), tag).is_empty()
             })
             .cloned()
             .collect()
     }
 
-    /// Of `names` (`in_other_kind`), those no item on a page of `kind`
-    /// defines: only a file or folder there has the name.
+    /// Of `names`, those that are only a file's or folder's name on the pages
+    /// of `kind`: no item there has them.
     pub fn stems_only(
         &self,
         names: &[String],
-        kind: &KindFilter,
+        kind: Option<&KindFilter>,
         tag: Option<&str>,
     ) -> Vec<String> {
         names
             .iter()
-            .filter(|n| self.definitions(n, Some(kind), tag).is_empty())
-            .cloned()
-            .collect()
-    }
-
-    /// The names of a query of names alone that no item defines and no code
-    /// file outside the tests is called, though a test or docs page is.
-    pub fn file_names_only(&self, q: &str, tag: Option<&str>) -> Vec<String> {
-        let (names, only) = Self::query_names(q);
-        names
-            .into_iter()
             .filter(|n| {
-                only && self.definitions(n, None, tag).is_empty()
-                    && !self.stem_pages(n, None, tag).is_empty()
-                    && self.stem_pages(n, Some(&KindFilter::Code), tag).is_empty()
+                self.definitions(n, kind, tag).is_empty()
+                    && !self.stem_pages(n, kind, tag).is_empty()
             })
-            .map(str::to_string)
+            .cloned()
             .collect()
     }
 

@@ -267,7 +267,7 @@ struct Answer {
     /// (`Wiki::stems_only`).
     stems_only: Vec<String>,
     /// Without `kind` or under `tests`, names that are only a test or docs
-    /// file's (`Wiki::file_names_only`) and that code holds.
+    /// file's (`Wiki::stems_only`) and that code holds.
     file_names: Vec<String>,
     /// Of `other_only` and `elsewhere` in a `code` search, and `file_names`,
     /// those the source of a code file holds as a word, with the files
@@ -339,7 +339,7 @@ fn answer(
         _ => Vec::new(),
     };
     let stems_only = match &other {
-        Some(o) => as_typed(w.stems_only(&other_only, o, tag)),
+        Some(o) => as_typed(w.stems_only(&other_only, Some(o), tag)),
         None => Vec::new(),
     };
     let missing: Vec<String> = missing
@@ -380,13 +380,13 @@ fn answer(
     let ranked = ranked && missing.len() + kept + elsewhere.len() == name_count;
     let missing = as_typed(missing);
     let mut elsewhere = as_typed(elsewhere);
+    let other_only = as_typed(other_only);
     let mut file_names = Vec::new();
     let held = match (&other, kind) {
-        (Some(KindFilter::Tests), _) => {
-            w.held_in_code(&[as_typed(other_only.clone()), elsewhere.clone()].concat())
-        }
+        (Some(KindFilter::Tests), _) => w.held_in_code(&[&other_only[..], &elsewhere].concat()),
         (_, None | Some(KindFilter::Tests)) => {
-            let held = w.held_in_code(&w.file_names_only(q, tag));
+            let no_code = w.not_found(q, Some(&KindFilter::Code), tag);
+            let held = w.held_in_code(&w.stems_only(&no_code, None, tag));
             file_names = held.iter().map(|(n, _)| n.clone()).collect();
             // One line a name: no kind has more than the file of that name.
             elsewhere.retain(|n| !file_names.contains(n));
@@ -400,7 +400,7 @@ fn answer(
         unindexed,
         tests_cut: tests_cut && other_only.is_empty(),
         kept,
-        other_only: as_typed(other_only),
+        other_only,
         stems_only,
         file_names,
         held,

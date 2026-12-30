@@ -233,20 +233,19 @@ stderr and exits 0.
   or nothing matches, and never blocks a prompt. It is off by default because it still fires on
   about a third of chat prompts (see `docs/KNOWN_GAPS.md`). A run without `--hook` (`--no-hook` is
   the same) removes a hook an earlier setup wrote, matched exactly as `--remove` matches it, and
-  prints `removed <file> …: the prompt hint is off by default now; run setup again with --hook to
+  prints `removed <file> …: it is off by default; run setup again with --hook to
   keep it`; a file it cannot read is left and named (`left <file> as it is: …`) without failing the
   run. Re-run setup with `--hook` to keep it: setup does not remember the choice. A run
   limited to some agents (`--agent claude`) leaves the other agents' hook as it is.
 - `--read-outline` (pi only, off by default) writes `.pi/extensions/wiki-read/index.ts`. The first
-  time the model reads a code file of more than 400 lines whole, it gets the file's outline and the
-  line ranges its searches listed there; reading the file again gives the text. A read with an
-  offset and no limit gives 400 lines and the offset to go on from. Reads with a limit, short files
-  and documents are untouched, as are reads by a script of the model; a file changed since the
-  index was written gives its text, not an outline; without a wiki every read is as before. It is for models that
-  read long files whole, which some do for most of what they take in and others almost never. In a
-  small measurement with one 31B model it lowered input tokens and raised the number of calls; it
-  has not been measured apart from the rest of the wiki (see `docs/KNOWN_GAPS.md`). Like `--hook`,
-  the choice is not remembered: a run without it removes the extension.
+  time the model reads a code file of more than 400 lines whole, it gets the file's outline; reading
+  the file again gives the text. A read with an offset and no limit gives 400 lines and the offset
+  to go on from. Reads with a limit, short files and documents are untouched, as are reads by a
+  script of the model; a file changed since the index was written gives its text, not an outline;
+  without a wiki every read is as before. It is for models that read long files whole, which some do
+  for most of what they take in and others almost never. What was measured is in
+  `docs/KNOWN_GAPS.md`. Like `--hook`, the choice is not remembered: a run without it removes the
+  extension.
 - `--remove` deletes exactly what setup wrote, hooks included, and Codex's block only when it is
   exactly the one setup wrote (the file goes with it when nothing else is left in it, and `.codex/`
   after it). Ignore lines, `.nollm-wiki/` and memory notes stay.

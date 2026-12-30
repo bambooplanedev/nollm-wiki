@@ -726,8 +726,7 @@ fn setup_installs_no_hook_without_the_hook_flag() {
 }
 
 /// The line a run without `--hook` prints for each hook an earlier setup wrote.
-const HINT_OFF: &str =
-    "the prompt hint is off by default now; run setup again with --hook to keep it";
+const HINT_OFF: &str = "it is off by default; run setup again with --hook to keep it";
 
 #[test]
 fn a_run_without_the_hook_flag_removes_the_hooks_an_earlier_setup_wrote() {
@@ -774,7 +773,7 @@ fn a_run_without_the_hook_flag_leaves_an_unreadable_settings_file_and_succeeds()
             .setup(&["--agent", "claude,pi", "--scope", "repo"])
             .success();
         let o = out(&a);
-        let start = "left .claude/settings.json as it is: cannot check it for wiki prompt hook (";
+        let start = "left .claude/settings.json as it is: cannot check it (";
         assert!(o.lines().any(|l| l.starts_with(start)), "{o}");
         // The rest of the run still happened.
         assert!(r.join(".pi/mcp.json").exists(), "{o}");
@@ -2475,7 +2474,7 @@ fn setup_read_outline_is_off_by_default_and_undone_exactly() {
     f.setup(&on).success();
     fs::write(r.join(PI_READ_EXT), format!("{text}// mine\n")).unwrap();
     let a = f.setup(&args).success();
-    assert!(out(&a).contains("left .pi/extensions/wiki-read/index.ts as it is"));
+    assert!(!out(&a).contains("wiki-read"), "{}", out(&a));
     // As with the prompt hook, `--remove` that leaves something is no success.
     let a = f.setup(&[&args[..], &["--remove"]].concat()).failure();
     assert!(out(&a).contains("skipped .pi/extensions/wiki-read/index.ts"));

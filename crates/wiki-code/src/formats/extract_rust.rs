@@ -277,11 +277,13 @@ pub(crate) fn rust_spec() -> LangSpec {
     }
 }
 
+type Found = (usize, CodeItem, std::ops::Range<usize>);
+
 /// The structs and flags of every module-level `bitflags!`: the macro's
 /// argument is a token tree, so no query sees them. Each struct is a type and
 /// each flag (`const NAME = …;`) a nested value owned by it; an `impl` block
-/// gives its flags alone. Each comes with its byte range.
-pub(crate) fn bitflags_items(root: Node, text: &str) -> Vec<(CodeItem, std::ops::Range<usize>)> {
+/// gives its flags alone. Each comes with its name's start byte and its range.
+pub(crate) fn bitflags_items(root: Node, text: &str) -> Vec<Found> {
     let mut out = Vec::new();
     if !text.contains("bitflags!") {
         return out;
@@ -308,7 +310,7 @@ pub(crate) fn bitflags_items(root: Node, text: &str) -> Vec<(CodeItem, std::ops:
 }
 
 /// The items of one `bitflags!` argument.
-fn flag_types(args: Node, text: &str, out: &mut Vec<(CodeItem, std::ops::Range<usize>)>) {
+fn flag_types(args: Node, text: &str, out: &mut Vec<Found>) {
     for (lead, head, body) in declarations(args, text, |n| text[n.byte_range()].starts_with('{')) {
         let Some(at) = head
             .iter()
@@ -325,17 +327,22 @@ fn flag_types(args: Node, text: &str, out: &mut Vec<(CodeItem, std::ops::Range<u
             let mut item = macro_item(owner, signature, &lead, head[0], body, text);
             item.kind = CodeItemKind::Type;
             item.public = signature.starts_with("pub ");
-            out.push((item, head[0].start_byte()..body.end_byte()));
+            out.push((
+                name.start_byte(),
+                item,
+                head[0].start_byte()..body.end_byte(),
+            ));
         }
         for (lead, head, end) in declarations(body, text, |n| n.kind() == ";") {
             let flag = head.get(1).filter(|n| n.kind() == "identifier");
             if let Some(flag) = flag.filter(|_| head[0].kind() == "const") {
                 let signature = &text[head[0].start_byte()..end.start_byte()];
+                let key = flag.start_byte();
                 let name = &text[flag.byte_range()];
                 let mut item = macro_item(name, signature, &lead, head[0], end, text);
                 item.owner = Some(owner.to_string());
                 item.nested = true;
-                out.push((item, head[0].start_byte()..end.end_byte()));
+                out.push((key, item, head[0].start_byte()..end.end_byte()));
             }
         }
     }
@@ -384,13 +391,10 @@ fn macro_item(
     item.name = name.to_string();
     item.signature = super::code::one_line_signature(signature);
     // A comment trailing the declaration before is not this one's.
-    let own = |n: &&Node| {
-        let before = &text[..n.start_byte()];
-        before[before.rfind('\n').map_or(0, |i| i + 1)..]
-            .trim()
-            .is_empty()
-    };
-    let lead: Vec<&Node> = lead.iter().skip_while(|n| !own(n)).collect();
+    let lead: Vec<&Node> = lead
+        .iter()
+        .skip_while(|n| !super::code::opens_its_line(**n, text))
+        .collect();
     let first = lead.first().map_or(head, |n| **n);
     item.start_line = first.start_position().row + 1;
     let docs: Vec<String> = lead

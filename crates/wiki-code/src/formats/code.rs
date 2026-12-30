@@ -651,40 +651,19 @@ fn extract_code(ext: &str, text: &str, pre_parsed: Option<Tree>) -> Option<CodeI
     // and an @item pattern, and a JS @def (the `export_statement`) and its
     // @item (the declaration) share one name node.
     let mut items: BTreeMap<usize, (CodeItem, Option<Def>)> = BTreeMap::new();
-    // C/C++ data member declarators seen; past `MEMBERS_PER_FILE` none is
+    // The names seen of each capped kind (`capped_kind`), by start byte, so a
+    // file with two trees counts each once. Past `MEMBERS_PER_FILE` none is
     // built, since none will be kept.
-    let mut members = 0;
-    // Enumerators and C/C++ macros, each counted apart, and their items' keys.
-    let mut enumerators = 0;
-    let mut enumerator_keys = BTreeSet::new();
-    let mut macros = 0;
-    let mut macro_keys = BTreeSet::new();
+    let mut seen: [BTreeSet<usize>; 3] = Default::default();
     for (source, t) in sources.iter().enumerate() {
         let text = t.text();
         let mut cursor = QueryCursor::new();
         let mut matches = cursor.matches(query, t.tree().root_node(), text.as_bytes());
         while let Some(m) = matches.next() {
             let parts = split_captures(m, &idx, text, &mut imports);
-            if parts.name.is_some() && parts.item.is_some_and(|i| i.kind() == "field_declaration") {
-                members += 1;
-                if members > MEMBERS_PER_FILE {
-                    continue;
-                }
-            }
-            if let Some(n) = parts.name.filter(|_| parts.item.is_some_and(is_enum_value)) {
-                enumerators += 1;
-                enumerator_keys.insert(n.start_byte());
-                if enumerators > MEMBERS_PER_FILE {
-                    continue;
-                }
-            }
-            if let Some(n) = parts
-                .name
-                .filter(|_| parts.item.is_some_and(super::extract_cpp::is_macro))
-            {
-                macros += 1;
-                macro_keys.insert(n.start_byte());
-                if macros > MEMBERS_PER_FILE {
+            if let Some((k, n)) = parts.item.and_then(capped_kind).zip(parts.name) {
+                seen[k].insert(n.start_byte());
+                if seen[k].len() > MEMBERS_PER_FILE {
                     continue;
                 }
             }
@@ -754,49 +733,32 @@ fn extract_code(ext: &str, text: &str, pre_parsed: Option<Tree>) -> Option<CodeI
             merge_item(&mut items, item);
         }
     }
-    // Data members, macros (C/C++ only) and enum values are nested values; each
-    // kind past the cap keeps none.
-    let members = if spec.lang_name == "cpp" { members } else { 0 };
-    let over = |n: usize| n > MEMBERS_PER_FILE;
-    if over(members) || over(enumerators) || over(macros) {
-        items.retain(|key, (i, _)| {
-            let counted = if enumerator_keys.contains(key) {
-                enumerators
-            } else if macro_keys.contains(key) {
-                macros
-            } else {
-                members
-            };
-            !(i.nested && i.kind == CodeItemKind::Value && over(counted))
-        });
-    }
-    let mut members_unindexed = [members, enumerators, macros]
-        .into_iter()
-        .filter(|&n| over(n))
-        .sum();
-    let (mut items, mut defs): (Vec<CodeItem>, Vec<Option<Def>>) = items.into_values().unzip();
-    sort_items(&mut items, &mut defs);
     if spec.lang_name == "rust" {
-        let mut found = super::extract_rust::bitflags_items(tree.root_node(), text);
-        let flags = found.iter().filter(|(i, _)| i.nested).count();
-        if over(flags) {
-            found.retain(|(i, _)| !i.nested);
-            members_unindexed += flags;
-        }
-        for (item, range) in found {
-            if item.public {
+        for (key, item, range) in super::extract_rust::bitflags_items(tree.root_node(), text) {
+            if item.nested {
+                seen[2].insert(key);
+            } else if item.public {
                 let (n, sig) = (item.name.clone(), item.signature.clone());
                 collected.push((n.clone(), ItemKind::FreeDef, n, sig));
             }
-            items.push(item);
-            defs.push(Some(Def {
+            let def = Def {
                 source: main,
                 start_byte: range.start,
                 end_byte: range.end,
-            }));
+            };
+            items.insert(key, (item, Some(def)));
         }
-        sort_items(&mut items, &mut defs);
     }
+    // Each kind past the cap keeps none. A data member's item may be keyed by
+    // a name inside its declarator, so a key not seen is a member's.
+    let over = |n: usize| n > MEMBERS_PER_FILE;
+    items.retain(|key, (i, _)| {
+        let kind = seen.iter().find(|s| s.contains(key)).unwrap_or(&seen[0]);
+        !(i.nested && i.kind == CodeItemKind::Value && over(kind.len()))
+    });
+    let members_unindexed = seen.iter().map(BTreeSet::len).filter(|&n| over(n)).sum();
+    let (mut items, mut defs): (Vec<CodeItem>, Vec<Option<Def>>) = items.into_values().unzip();
+    sort_items(&mut items, &mut defs);
     if spec.lang_name == "shell" && tree.root_node().has_error() {
         let missed = super::extract_shell::missed_functions(text, &items);
         for it in &missed {
@@ -933,7 +895,7 @@ fn name_text<'a>(name: Node, text: &'a str) -> Option<&'a str> {
 /// comment trailing code (`int n; ///< Count.`, `var n = 5 // the limit`)
 /// belongs to that code, so the lead walk must not read it as the next
 /// item's doc, whatever its marker says.
-fn opens_its_line(node: Node, text: &str) -> bool {
+pub(crate) fn opens_its_line(node: Node, text: &str) -> bool {
     let before = text.get(..node.start_byte()).unwrap_or_default();
     let line_start = before.rfind('\n').map_or(0, |i| i + 1);
     before[line_start..].trim().is_empty()
@@ -1175,6 +1137,17 @@ fn code_item<'t>(
         item.owner = Some(suite.to_string());
     }
     Some((name.start_byte(), item, def))
+}
+
+/// The kinds of nested value `MEMBERS_PER_FILE` caps, each apart: a C/C++
+/// data member 0, an enum's value 1, a `#define` 2 (as a `bitflags!` flag).
+fn capped_kind(item: Node) -> Option<usize> {
+    match item.kind() {
+        "field_declaration" => Some(0),
+        _ if is_enum_value(item) => Some(1),
+        _ if super::extract_cpp::is_macro(item) => Some(2),
+        _ => None,
+    }
 }
 
 /// An enum's value: a C/C++ enumerator, a Rust variant, a TS enum member

@@ -1617,3 +1617,15 @@ fn a_file_past_the_macro_cap_indexes_none_of_its_macros() {
     assert_eq!(nested, ["held_"]);
     assert_eq!(past.members_unindexed, cap + 1);
 }
+
+/// A file parsed twice (braces an `#if` splits) counts each name once.
+#[test]
+fn a_file_with_two_trees_counts_its_macros_once() {
+    let defines: Vec<String> = (0..1_100)
+        .map(|k| format!("#define REG_{k} {k}\n"))
+        .collect();
+    let src = defines.concat() + "int f(int a) {\n#ifdef X\n  if (a) {\n#else\n  if (!a) {\n#endif\n    return 1;\n  }\n  return 0;\n}\nint g() { return 2; }\n";
+    let e = crate::extract("regs.cpp", &src);
+    assert_eq!(e.members_unindexed, 0);
+    assert_eq!(e.items.iter().filter(|i| i.nested).count(), 1_100);
+}
