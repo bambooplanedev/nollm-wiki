@@ -98,20 +98,6 @@ impl Wiki {
         f
     }
 
-    // Item scores for the symbol lines under a hit: per query token,
-    // `idf · (whole name or name word) + idf · doc`, test items scaled down;
-    // a query made of exactly the name's words scores every token as whole.
-    // A whole-name match outranks any word match, even one whose item also
-    // matches by doc (checked at compile time below): at 2.5, graph.rs
-    // `resolve_link`'s word plus its doc put it above the method `resolve`.
-    const IW_WHOLE: f64 = 3.5;
-    const IW_NAME_WORD: f64 = 2.0;
-    const IW_DOC: f64 = 1.0;
-    const IW_DOC_REST: f64 = Self::IW_DOC / 2.0;
-    const TEST_ITEM_FACTOR: f64 = 0.5;
-    /// Symbol lines per page at most.
-    const SYMBOLS_PER_PAGE: usize = 3;
-
     pub(super) fn item_score(
         item: &CodeItem,
         tokens: &[String],
@@ -425,17 +411,3 @@ impl Wiki {
         (len, Some(candidate))
     }
 }
-
-// A whole-name match must outrank any word match, on the page and on the
-// line, even when the word's side also matches by doc; a title match must
-// outrank a whole-name match; words inside a longer name rank below both.
-const _: () = assert!(
-    Wiki::STEM_TIER > 0.0
-        && Wiki::STEM_TIER < 1.0
-        && Wiki::W_IN_ONE_NAME < Wiki::W_SYMBOL
-        && Wiki::W_SYMBOL < Wiki::W_NAME
-        && Wiki::W_SYMBOL > Wiki::W_SYMBOL_WORD + Wiki::W_SYMBOL_DOC
-        && Wiki::W_SYMBOL_WORD > Wiki::W_SYMBOL_DOC
-        && Wiki::IW_NAME_WORD > Wiki::IW_DOC
-        && Wiki::IW_WHOLE > Wiki::IW_NAME_WORD + Wiki::IW_DOC
-);

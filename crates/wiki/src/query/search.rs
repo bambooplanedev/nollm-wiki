@@ -9,10 +9,6 @@ use aho_corasick::AhoCorasick;
 use std::collections::{BTreeSet, HashMap};
 
 impl Wiki {
-    /// A line is shown only if it scores at least this share of the best line
-    /// in the whole response, or is (tied for) its page's best.
-    const MIN_REL_SYMBOL: f64 = 0.3;
-
     /// Case-insensitive tokenized search over name/alias/item names/summary/section headings/body.
     /// Partial matching: a page is a hit if any token matches
     /// any field.
