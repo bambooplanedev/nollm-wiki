@@ -164,7 +164,16 @@ const IMPORTS: &[(&str, &str)] = &[
 pub(crate) use g::*;
 extern crate alloc as al;
 #[cfg(unix)]
+#[rustfmt::skip]
 use x::y;
+cfg_if! { if #[cfg(prose)] {
+    use m::{
+        n,
+    };
+} } // prose
+macro_rules! prose { () => {
+    use $crate::prose;
+} } // prose
 // use prose;
 const PROSE: &str = "
 use prose::p;
@@ -232,6 +241,9 @@ import {
 import "side";
 import old = require("old");
 const { r } = require("r").inner;
+old = require("again");
+wrap(require("w"));
+import A = NS.B;
 export { q } from "q";
 export * from "all";
 export { prose };
@@ -243,6 +255,7 @@ const prose = 1;
         r#"source ./lib.sh
 . "$D/x.sh"
 builtin source y.sh
+X=1 command . z.sh
 # source prose
 source_prose x
 "#,
@@ -278,6 +291,13 @@ fn every_language_lists_its_import_statements_whole() {
         assert_eq!(got, want, "{file}");
     }
     assert_eq!(import_lines("notes.md", "import x"), None);
+}
+
+/// A comment between an attribute and its `use` does not hide the attribute.
+#[test]
+fn an_import_starts_at_its_first_attribute() {
+    let src = "// top\n#[cfg(unix)]\n// why\nuse x::y;\n// apart\nuse z::w;\n";
+    assert_eq!(import_lines("a.rs", src), Some(vec![(2, 4), (6, 6)]));
 }
 
 /// Braces an `#if` splits give two trees; an include in both is listed once.

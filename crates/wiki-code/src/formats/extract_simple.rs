@@ -31,7 +31,11 @@ fn ecma_spec(lang_name: &'static str, language: Language, query_src: &'static st
 /// `import …`, `export … from`, `const x = require(…)`.
 fn is_ecma_import(node: Node, text: &str) -> bool {
     match node.kind() {
-        "import_statement" => true,
+        "import_statement" | "import_alias" => true,
+        // Anywhere else than in a declaration: `x = require(…)`, `f(require(…))`.
+        "call_expression" => node
+            .child_by_field_name("function")
+            .is_some_and(|f| &text[f.byte_range()] == "require"),
         "export_statement" => node.child_by_field_name("source").is_some(),
         "lexical_declaration" | "variable_declaration" => {
             node.children(&mut node.walk()).any(|d| {

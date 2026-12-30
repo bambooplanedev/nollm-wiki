@@ -409,7 +409,9 @@ fn main() -> Result<()> {
             let ranges = wiki_code::import_lines(&file.to_string_lossy(), &text)
                 .with_context(|| format!("no grammar for {}", file.display()))?;
             let lines: Vec<&str> = text.lines().collect();
-            for n in ranges.into_iter().flat_map(|(first, last)| first..=last) {
+            let shown: std::collections::BTreeSet<usize> =
+                ranges.into_iter().flat_map(|(a, b)| a..=b).collect();
+            for n in shown {
                 println!("{n}: {}", lines[n - 1].trim_end());
             }
         }

@@ -66,8 +66,8 @@ per question is noise-level: treat single results as anecdotes.
   the measured version one run used a type its file does not import: a large
   file's outline drops the imports, and `page` lists modules, not names. The
   file's import lines now stand above the outline as written, from
-  `wiki imports`: a dynamic `import()` is not among them, and C includes come
-  without their `#if`. Claude Code, Codex
+  `wiki imports`: a dynamic `import()`, C++ `import <x>;` and `export import` are
+  not among them, and C includes come without their `#if`. Claude Code, Codex
   and Cursor have no counterpart.
 - **The hook trades tools for hints.** With the prompt hook the agent
   reads the injected lines and almost never calls a tool, so a wrong hint

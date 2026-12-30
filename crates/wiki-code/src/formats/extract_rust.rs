@@ -275,6 +275,7 @@ pub(crate) fn rust_spec() -> LangSpec {
         shape: rust_shape,
         ..LangSpec::base("rust", tree_sitter_rust::LANGUAGE.into(), QUERY, |n, _| {
             matches!(n.kind(), "use_declaration" | "extern_crate_declaration")
+                || n.kind() == "use" && n.parent().is_some_and(|p| p.kind() == "token_tree")
         })
     }
 }

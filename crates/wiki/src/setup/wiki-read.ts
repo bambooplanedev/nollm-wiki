@@ -61,7 +61,7 @@ export default function (pi: ExtensionAPI) {
       const out =
         `[wiki: outline] ${file} has ${lines.length} lines, so here is its outline. Read the lines you need with ` +
         `offset and limit; read the file again without them to get the text.\n` +
-        (imports && `Its imports, by line (an indented one holds only where it stands):\n${imports}`) +
+        (imports && `Its imports, by line (one inside a function, class or module holds only there):\n${imports}`) +
         outline;
       if (out.length < text.length * 0.7) return answer(out);
     } catch {

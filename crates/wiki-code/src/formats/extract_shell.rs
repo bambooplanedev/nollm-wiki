@@ -27,12 +27,12 @@ pub(crate) fn shell_spec() -> LangSpec {
     }
 }
 
-/// `source f`, `. f`, `builtin source f`.
+/// `source f`, `. f`, also after `builtin`, `command` or an assignment.
 fn is_import(node: Node, text: &str) -> bool {
     let mut words = text[node.byte_range()].split_whitespace();
     node.kind() == "command"
         && matches!(
-            words.find(|w| *w != "builtin"),
+            words.find(|w| !matches!(*w, "builtin" | "command") && !w.contains('=')),
             Some("source" | "." | "\\.")
         )
 }

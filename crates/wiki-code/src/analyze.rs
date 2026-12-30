@@ -64,17 +64,30 @@ pub fn import_lines(rel_path: &str, text: &str) -> Option<Vec<(usize, usize)>> {
         let mut nodes = vec![source.tree().root_node()];
         while let Some(node) = nodes.pop() {
             if !is_import(node, source.text()) {
-                nodes.extend(node.children(&mut node.walk()));
+                // A `use` in a macro's own definition is its user's.
+                if node.kind() != "macro_definition" {
+                    nodes.extend(node.children(&mut node.walk()));
+                }
                 continue;
             }
-            let mut first = node;
-            while let Some(a) = first
-                .prev_sibling()
-                .filter(|a| a.kind() == "attribute_item")
-            {
-                first = a;
+            // Attributes above it, past the comments between.
+            let (mut first, mut above) = (node, node.prev_sibling());
+            while let Some(a) = above {
+                match a.kind() {
+                    "attribute_item" => first = a,
+                    "line_comment" | "block_comment" => {}
+                    _ => break,
+                }
+                above = a.prev_sibling();
             }
-            let (start, end) = (first.start_position().row, node.end_position());
+            // In a macro's argument the statement is loose tokens up to its `;`.
+            let mut last = node;
+            if node.parent().is_some_and(|p| p.kind() == "token_tree") {
+                while let Some(next) = last.next_sibling().filter(|_| last.kind() != ";") {
+                    last = next;
+                }
+            }
+            let (start, end) = (first.start_position().row, last.end_position());
             // A directive's node ends after its line break.
             let last = end.row - usize::from(end.column == 0 && end.row > start);
             found.insert((start + 1, last + 1));
