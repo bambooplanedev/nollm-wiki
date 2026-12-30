@@ -123,12 +123,12 @@ projects set up with plaz keep its line in `.git/hooks/reference-transaction` an
 `nollm-wiki-install setup --remove --modules plaz` first.
 
     nollm-wiki-install setup [--modules <MODULES>] [--memory | --no-memory] [--agent <LIST>]
-                 [--scope repo|local] [--hook | --no-hook] [--remove] [--yes]
+                 [--scope repo|local] [--hook | --no-hook] [--read-outline] [--remove] [--yes]
 
 Runs each chosen module's own `setup` (`~/.nollm-wiki-home/bin/<module> setup …`) in the current
 directory, in the release's order: every chosen module runs, whatever the earlier ones returned.
 Without `--modules` every installed module is set up. `--scope` goes to every module; `--agent`,
-`--hook` (the `wiki` module's prompt hook, off by default) and `--memory`/`--no-memory` belong to `wiki` and are a usage error when `wiki` is not
+`--hook` (the `wiki` module's prompt hook, off by default), `--read-outline` (outlines for pi's reads of long files, off by default) and `--memory`/`--no-memory` belong to `wiki` and are a usage error when `wiki` is not
 chosen. `--no-hook` turns off `wiki`'s prompt hook and `plaz`'s git hook (on by default), and is a usage error when neither is chosen. Agent memory is on unless `--no-memory` is given (or the release turns it off). `--remove`
 undoes each module's setup. Before the first module runs, every chosen module's binary must be in
 `bin/` and executable; with no module installed there is nothing to set up (exit 1). The modules

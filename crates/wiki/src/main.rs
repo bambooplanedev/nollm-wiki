@@ -193,6 +193,9 @@ enum Command {
         /// No prompt hook (the default): one an earlier setup wrote is removed.
         #[arg(long)]
         no_hook: bool,
+        /// pi: answer the first whole read of a long code file with its outline (off by default).
+        #[arg(long)]
+        read_outline: bool,
         /// Undo what setup wrote (ignore lines and `.nollm-wiki/` stay).
         #[arg(long)]
         remove: bool,
@@ -582,6 +585,7 @@ fn main() -> Result<()> {
             scope,
             hook,
             no_hook: _,
+            read_outline,
             remove,
             memory: _,
             no_memory,
@@ -599,11 +603,15 @@ fn main() -> Result<()> {
                     a => a,
                 },
             };
+            if read_outline && !remove && !agents.contains(&Agent::Pi) {
+                anyhow::bail!("--read-outline is for pi, which is not set up here; add --agent pi");
+            }
             let none = agents.is_empty();
             let opts = SetupOptions {
                 agents,
                 scope,
                 hook,
+                read_outline,
                 remove,
                 memory: !no_memory,
             };

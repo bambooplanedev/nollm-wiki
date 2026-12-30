@@ -86,6 +86,9 @@ struct SetupArgs {
     /// wiki: no prompt hook (the default); plaz: no git hook.
     #[arg(long)]
     no_hook: bool,
+    /// wiki: pi gets an outline for the first whole read of a long code file (off by default).
+    #[arg(long)]
+    read_outline: bool,
     /// Undo each module's setup.
     #[arg(long)]
     remove: bool,

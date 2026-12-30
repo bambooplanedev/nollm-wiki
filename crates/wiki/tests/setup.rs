@@ -2446,3 +2446,92 @@ fn codex_keeps_its_own_steps_beside_pi() {
     );
     assert_eq!(read(&f.root().join(".pi/APPEND_SYSTEM.md")), PI_BLOCK);
 }
+
+const PI_READ_EXT: &str = ".pi/extensions/wiki-read/index.ts";
+
+#[test]
+fn setup_read_outline_is_off_by_default_and_undone_exactly() {
+    let f = fixture(true, true);
+    let r = f.root();
+    let args = ["--agent", "claude,pi", "--scope", "local"];
+    let on = [&args[..], &["--read-outline"]].concat();
+    f.setup(&args).success();
+    assert!(!r.join(PI_READ_EXT).exists());
+    f.setup(&on).success();
+    let text = read(&r.join(PI_READ_EXT));
+    assert!(text.contains("\"wiki\",\n"), "{text}");
+    assert!(!text.contains("<cmd>") && !text.contains("<out>") && !text.contains("<ext>"));
+    let ex = read(&r.join(".git/info/exclude"));
+    assert!(ex.lines().any(|x| x == "/.pi/extensions/wiki-read/"));
+    // The prompt hook is another choice.
+    assert!(!r.join(PI_EXT).exists());
+    let a = f.setup(&args).success();
+    assert!(out(&a).contains("run setup again with --read-outline to keep it"));
+    assert!(!r.join(".pi/extensions").exists());
+    f.setup(&on).success();
+    f.setup(&[&args[..], &["--remove"]].concat()).success();
+    assert!(!r.join(".pi/extensions").exists());
+    // Someone's own edit stays.
+    f.setup(&on).success();
+    fs::write(r.join(PI_READ_EXT), format!("{text}// mine\n")).unwrap();
+    let a = f.setup(&args).success();
+    assert!(out(&a).contains("left .pi/extensions/wiki-read/index.ts as it is"));
+    assert!(r.join(PI_READ_EXT).exists());
+}
+
+#[test]
+fn setup_read_outline_needs_pi() {
+    let f = fixture(true, true);
+    let args = ["--agent", "claude", "--scope", "repo", "--read-outline"];
+    let a = f.setup(&args).failure();
+    let err = String::from_utf8_lossy(&a.get_output().stderr).into_owned();
+    assert!(err.contains("--read-outline is for pi"), "{err}");
+    assert!(!f.root().join(".mcp.json").exists());
+}
+
+/// The extension itself, under node. Skipped, with a word, where node is missing or cannot
+/// load TypeScript.
+#[test]
+fn the_read_outline_extension_answers_a_long_read_once() {
+    let node = |args: &[&str]| {
+        std::process::Command::new("node")
+            .args(["--experimental-strip-types", "--no-warnings"])
+            .args(args)
+            .output()
+    };
+    if !node(&["-e", "0"]).is_ok_and(|o| o.status.success()) {
+        eprintln!("skipped: no node that loads TypeScript");
+        return;
+    }
+    let f = fixture(true, true);
+    let r = f.root();
+    let long: String = (0..200)
+        .flat_map(|i| {
+            [
+                format!("/// Step {i} of the long file.\n"),
+                format!("pub fn step_{i}() {{\n    let some_value_here = {i} + {i};\n}}\n"),
+            ]
+        })
+        .collect();
+    fs::write(r.join("src/long.rs"), long).unwrap();
+    fs::write(r.join("notes.md"), "a line of notes\n".repeat(900)).unwrap();
+    // The launch form, so the extension finds this build without PATH.
+    f.run(
+        &f.home_wiki(),
+        &["--agent", "pi", "--scope", "repo", "--read-outline"],
+    )
+    .assert()
+    .success();
+    let o = std::process::Command::new("node")
+        .args(["--experimental-strip-types", "--no-warnings"])
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/read_outline.mjs"
+        ))
+        .args([r.join(PI_READ_EXT), r.canonicalize().unwrap()])
+        .env("HOME", f.home())
+        .env_remove("NOLLM_WIKI_HOME")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}

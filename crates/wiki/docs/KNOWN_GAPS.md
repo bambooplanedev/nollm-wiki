@@ -53,6 +53,16 @@ per question is noise-level: treat single results as anecdotes.
   A setup run without `--hook` removes a hook an earlier setup wrote; the
   choice is not remembered, so an opted-in project needs `--hook` on every
   setup run.
+- **The read outline is for pi, and its own effect is not known.**
+  `--read-outline` was measured only together with other changes to the
+  wiki, on one 31B model. Against an earlier wiki on nine tasks, two runs
+  each: input tokens 0.79, calls 1.39, time 1.15 (geometric means). Against
+  no wiki on four other tasks, two runs each: input tokens 0.65, turns
+  1.21, time 0.80. Too few runs to say anything about solved tasks. In
+  earlier runs whole reads of files over 400 lines were 58% of what that
+  model took in, 13% and 2% for two others, so it is off by default. The
+  400 lines and the 4,000-token outline were not tuned. Claude Code, Codex
+  and Cursor have no counterpart.
 - **The hook trades tools for hints.** With the prompt hook the agent
   reads the injected lines and almost never calls a tool, so a wrong hint
   line is not corrected by a search. Measured 2026-10-28 with

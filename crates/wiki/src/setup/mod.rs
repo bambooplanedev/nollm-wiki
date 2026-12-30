@@ -11,12 +11,15 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use wiki_code::support::CODE_EXTENSIONS;
 use wiki_code::OUT_DIR;
 
 const SKILL_TEMPLATE: &str = include_str!("SKILL.md");
 const SKILL_DIR: &str = "skills/wiki-navigation";
 const PI_HOOK: &str = include_str!("wiki-hint.ts");
 const PI_HOOK_FILE: &str = ".pi/extensions/wiki-hint/index.ts";
+const PI_READ: &str = include_str!("wiki-read.ts");
+const PI_READ_FILE: &str = ".pi/extensions/wiki-read/index.ts";
 /// The command the agents run, found on `PATH`.
 const CMD: &str = "wiki";
 /// The command the agents run when this wiki is the nollm-wiki home's: found without `PATH`, and
@@ -62,6 +65,7 @@ pub enum Scope {
     Local,
 }
 
+#[allow(clippy::struct_excessive_bools)] // one per command-line flag
 pub struct SetupOptions {
     /// Empty: no agent, only what is not agent-specific.
     pub agents: Vec<Agent>,
@@ -69,6 +73,9 @@ pub struct SetupOptions {
     /// The prompt hook (`wiki hint` on each prompt) for Claude Code and pi. Off, a run
     /// removes one an earlier setup wrote.
     pub hook: bool,
+    /// pi's outline for the first whole read of a long code file. Off, a run removes one an
+    /// earlier setup wrote.
+    pub read_outline: bool,
     pub remove: bool,
     /// Agent memory: the `.agents/memory` folder, the skill's Memory section and the server's
     /// memory. Off, the server runs with `--memory none`. `--remove` takes either variant.
@@ -88,9 +95,11 @@ fn entry(cmd: &str, memory: bool) -> Value {
     json!({"command": "sh", "args": ["-c", format!("exec {cmd} {}", a.join(" "))]})
 }
 
-/// pi's extension starting `cmd`.
-fn pi_hook(cmd: &str) -> String {
-    let text = PI_HOOK.replace("<out>", OUT_DIR);
+/// The pi extension `template`, starting `cmd`.
+fn pi_extension(template: &str, cmd: &str) -> String {
+    let text = template
+        .replace("<out>", OUT_DIR)
+        .replace("<ext>", &CODE_EXTENSIONS.join("|"));
     if cmd == CMD {
         return text.replace("<cmd>", CMD);
     }
@@ -713,7 +722,7 @@ pub fn run(root: &Path, opts: &SetupOptions, out: &mut dyn Write) -> Result<bool
             (false, false) => ".claude/settings.json",
         };
         let path = root.join(file);
-        let pi_own: Vec<String> = cmds.iter().map(|c| pi_hook(c)).collect();
+        let pi_own: Vec<String> = cmds.iter().map(|c| pi_extension(PI_HOOK, c)).collect();
         let pi_own: Vec<&str> = pi_own.iter().map(String::as_str).collect();
         let own: Vec<Value> = cmds
             .iter()
@@ -760,6 +769,9 @@ pub fn run(root: &Path, opts: &SetupOptions, out: &mut dyn Write) -> Result<bool
                 }
             }
         }
+        if pi {
+            read_outline(root, &mut r, opts, cmds, &mut ignore)?;
+        }
         // Relies on: inside the pi iteration only pi's own items are written.
         r.wrote_pi |= pi && r.wrote > wrote;
     }
@@ -797,6 +809,36 @@ pub fn run(root: &Path, opts: &SetupOptions, out: &mut dyn Write) -> Result<bool
         r.line(&codex::hint(root))?;
     }
     Ok(r.ok)
+}
+
+/// pi's read extension: written with `--read-outline`; `--remove`, and a run without the flag,
+/// take out exactly the one setup wrote.
+fn read_outline(
+    root: &Path,
+    r: &mut Report,
+    opts: &SetupOptions,
+    cmds: &[&str],
+    ignore: &mut Vec<String>,
+) -> Result<(), WikiError> {
+    let path = root.join(PI_READ_FILE);
+    let own: Vec<String> = cmds.iter().map(|c| pi_extension(PI_READ, c)).collect();
+    let own: Vec<&str> = own.iter().map(String::as_str).collect();
+    let what = format!("{PI_READ_FILE} read outline for pi");
+    if opts.read_outline && !opts.remove {
+        if r.file_item(root, PI_READ_FILE, &what, || edit::write_file(&path, &own))? {
+            ignore.push("/.pi/extensions/wiki-read/".into());
+        }
+    } else if path.exists() && !(r.guard_tracked && tracked(root, PI_READ_FILE)) {
+        match edit::remove_file(root, &path, &own) {
+            Ok(Outcome::Done) if opts.remove => r.line(&format!("removed {what}"))?,
+            Ok(Outcome::Done) => r.line(&format!(
+                "removed {what}: it is off by default; run setup again with --read-outline to keep it"
+            ))?,
+            Ok(_) => r.line(&format!("left {PI_READ_FILE} as it is: setup did not write this text"))?,
+            Err(e) => r.line(&format!("left {PI_READ_FILE} as it is: {e}"))?,
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

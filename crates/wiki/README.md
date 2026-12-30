@@ -189,7 +189,7 @@ for `W21` or `D12`), a match in the first cell first; a first line names the fal
 
 `wiki setup` makes the agents use the wiki on their own. Run it in the project root:
 
-    wiki setup [--agent claude,pi,cursor,codex] [--scope repo|local] [--hook | --no-hook] [--memory | --no-memory] [--remove] [--yes]
+    wiki setup [--agent claude,pi,cursor,codex] [--scope repo|local] [--hook | --no-hook] [--read-outline] [--memory | --no-memory] [--remove] [--yes]
 
 It compiles `.` into `.nollm-wiki`, then installs the MCP server (`wiki serve --source .`) and what tells
 each agent to use it. pi gets short navigation steps in `.pi/APPEND_SYSTEM.md`, which pi adds to
@@ -237,6 +237,15 @@ stderr and exits 0.
   keep it`; a file it cannot read is left and named (`left <file> as it is: …`) without failing the
   run. Re-run setup with `--hook` to keep it: setup does not remember the choice. A run
   limited to some agents (`--agent claude`) leaves the other agents' hook as it is.
+- `--read-outline` (pi only, off by default) writes `.pi/extensions/wiki-read/index.ts`. The first
+  time the model reads a code file of more than 400 lines whole, it gets the file's outline and the
+  line ranges its searches listed there; reading the file again gives the text. A read with an
+  offset and no limit gives 400 lines and the offset to go on from. Reads with a limit, short files
+  and documents are untouched, and without a wiki every read is as before. It is for models that
+  read long files whole, which some do for most of what they take in and others almost never. In a
+  small measurement with one 31B model it lowered input tokens and raised the number of calls; it
+  has not been measured apart from the rest of the wiki (see `docs/KNOWN_GAPS.md`). Like `--hook`,
+  the choice is not remembered: a run without it removes the extension.
 - `--remove` deletes exactly what setup wrote, hooks included, and Codex's block only when it is
   exactly the one setup wrote (the file goes with it when nothing else is left in it, and `.codex/`
   after it). Ignore lines, `.nollm-wiki/` and memory notes stay.
