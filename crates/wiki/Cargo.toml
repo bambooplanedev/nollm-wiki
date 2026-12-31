@@ -36,7 +36,7 @@ notify = "9"
 frostem = { version = "=2.20261016.4", default-features = false, features = ["english", "ukrainian"] }
 
 [target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { version = "0.1.52", features = ["override"] }
+mimalloc = { version = "3.7.3", features = ["override"] }
 
 [dev-dependencies]
 insta = "1"

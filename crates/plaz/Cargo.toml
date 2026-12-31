@@ -15,7 +15,7 @@ serde_json = "1.0.154"
 tempfile = "3.27.0"
 
 [target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { version = "0.1.52", features = ["override"] }
+mimalloc = { version = "3.7.3", features = ["override"] }
 
 [dev-dependencies]
 wiki-code = { path = "../wiki-code", features = ["test-util"] }
