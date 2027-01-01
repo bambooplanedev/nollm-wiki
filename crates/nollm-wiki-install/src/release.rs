@@ -458,10 +458,9 @@ mod tests {
             None,
         )
         .unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "configured for https only: http://127.0.0.1:9/x"
-        );
+        // ureq redacts the path, so only the refusal itself is checked.
+        let err = err.to_string();
+        assert!(err.starts_with("configured for https only: "), "{err}");
     }
 
     #[test]
